@@ -1,4 +1,4 @@
-import type { Key } from "ink"
+import type { Key } from "tui"
 
 /**
  * Single source of truth for normal-mode key bindings. The help modal
@@ -25,7 +25,7 @@ export type Command =
   | "help"
   | "quit"
 
-interface Binding {
+export interface Binding {
   command: Command
   /** Names produced by `keyName`. */
   keys: string[]
@@ -84,33 +84,36 @@ export const KEYMAP: Binding[] = [
   { command: "quit", keys: ["q", "ctrl-c"], label: "q / Ctrl-c", description: "Quit" },
 ]
 
-/** Normalize an Ink key event to the names used in `KEYMAP`. */
-export function keyName(input: string, key: Key): string {
-  if (key.upArrow) return "up"
-  if (key.downArrow) return "down"
-  if (key.leftArrow) return "left"
-  if (key.rightArrow) return "right"
-  if (key.pageUp) return "pageup"
-  if (key.pageDown) return "pagedown"
-  if (key.return) return "enter"
-  if (key.escape) return "esc"
-  if (key.tab) return "tab"
-  return key.ctrl ? `ctrl-${input}` : input
+/** Normalize a `tui` Key event to the names used in `KEYMAP`. */
+export function keyName(key: Key): string {
+  if (key.name === "escape") return "esc"
+  if (key.name === "char") return key.ctrl ? `ctrl-${key.text.toLowerCase()}` : key.text
+  return key.name
 }
 
-const byKey = new Map(KEYMAP.flatMap((b) => b.keys.map((k) => [k, b.command] as const)))
+const byKey = new Map<string, Command>()
+for (const b of KEYMAP) {
+  for (const k of b.keys) {
+    byKey.set(k, b.command)
+  }
+}
 
-export function commandFor(input: string, key: Key): Command | undefined {
-  return byKey.get(keyName(input, key))
+export function commandFor(key: Key): Command | undefined {
+  return byKey.get(keyName(key))
 }
 
 /**
- * Apply a keystroke to a single-line text field. Returns the new value,
- * or null if the key isn't a text edit. Accepts multi-char input so
- * pastes work.
+ * Apply a keystroke (or bracketed paste) to a single-line text field.
+ * Returns the new value, or null if the key isn't a text edit.
  */
-export function editLine(value: string, input: string, key: Key): string | null {
-  if (key.backspace || key.delete) return value.slice(0, -1)
-  if (input && !key.ctrl && !key.meta && !/[\x00-\x1f]/.test(input)) return value + input
+export function editLine(value: string, key: Key): string | null {
+  if (key.name === "backspace" || key.name === "delete") return value.slice(0, -1)
+  if (key.name === "paste") {
+    const clean = key.text.replace(/[\r\n\x00-\x1f]/g, "")
+    return clean ? value + clean : null
+  }
+  if (key.name === "char" && key.text && !key.ctrl && !key.alt && !/[\x00-\x1f]/.test(key.text)) {
+    return value + key.text
+  }
   return null
 }

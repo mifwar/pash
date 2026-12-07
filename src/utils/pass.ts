@@ -1,7 +1,4 @@
-import { execFile } from "child_process"
-import { promisify } from "util"
-
-const execFileP = promisify(execFile)
+import { execCommand } from "./exec.ts"
 
 /** The `pass` binary: $PASH_PASS (test hook), else `pass` on $PATH. */
 function passBin(): string {
@@ -14,14 +11,11 @@ function passBin(): string {
  * Throws on GPG agent failure, missing entry, etc. Caller surfaces
  * the error as a toast.
  *
- * Uses execFile (no shell) so paths with spaces or shell metacharacters
+ * Uses execCommand (no shell) so paths with spaces or shell metacharacters
  * are safe.
  */
 export async function passShow(entryPath: string): Promise<string> {
-  const { stdout } = await execFileP(passBin(), ["show", entryPath], {
-    maxBuffer: 1024 * 1024,
-  })
-  return stdout
+  return execCommand(passBin(), ["show", entryPath])
 }
 
 /**
@@ -29,9 +23,7 @@ export async function passShow(entryPath: string): Promise<string> {
  * shell, no plaintext in argv).
  */
 export async function passInsert(entryPath: string, body: string): Promise<void> {
-  const run = execFileP(passBin(), ["insert", "-m", "-f", entryPath])
-  run.child.stdin?.end(body)
-  await run
+  await execCommand(passBin(), ["insert", "-m", "-f", entryPath], body)
 }
 
 /**

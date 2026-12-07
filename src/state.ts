@@ -1,4 +1,4 @@
-import type { Entry, Toast, ViewMode } from "./types/entry.js"
+import type { Entry, Toast, ViewMode } from "./types/entry.ts"
 
 export interface State {
   entries: Entry[]

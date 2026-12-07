@@ -18,20 +18,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
       - run: npm ci
       - run: npm run format:check
-      - run: npm run build
+      - run: npm run typecheck
       - run: npm test
+      - run: npm run build
       - name: Smoke test
         shell: bash
         run: |
-          node dist/cli.js --help
+          ./dist/pash --help
+          ./dist/pash --version
       - name: Demo (macOS only)
         if: matrix.os == 'macos-latest'
         shell: bash
         run: |
           PASH_PASS=./testdata/scripts/fake-pass.sh \
           PASH_PASSC=./testdata/scripts/fake-passc.sh \
-          timeout 2 node dist/cli.js --store ./testdata/store < /dev/null || true
+          timeout 2 ./dist/pash --store ./testdata/store < /dev/null || true
