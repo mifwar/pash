@@ -1,19 +1,32 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import type { Key } from "ink"
-import { initialState, isHidden, reducer } from "./state.js"
-import { commandFor, editLine } from "./keymap.js"
-import { parseEntry, setPassword } from "./utils/pass.js"
+import { createTestApp, type Key } from "tui"
+import { createPashApp } from "./app.ts"
+import { initialInsertState, insertReducer } from "./insert-state.ts"
+import { commandFor, editLine } from "./keymap.ts"
+import { initialState, isHidden, reducer } from "./state.ts"
+import type { Entry } from "./types/entry.ts"
+import { searchEntries } from "./utils/filter.ts"
+import { parseEntry, setPassword } from "./utils/pass.ts"
 import {
   DEFAULT_PASSWORD_RULES,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   generatePassword,
-} from "./utils/password.js"
-import { initialInsertState, insertReducer } from "./components/InsertPanel.js"
-import { transformFrame } from "./utils/screen.js"
+} from "./utils/password.ts"
 
-const key = (k: Partial<Key> = {}) => k as Key
+const makeKey = (overrides: Partial<Key> = {}): Key => ({
+  name: "char",
+  text: "",
+  base: "",
+  event: "press",
+  ctrl: false,
+  alt: false,
+  shift: false,
+  alone: true,
+  ...overrides,
+})
+
 const select = (s: typeof initialState, index: number, rows = 5, total = 20) =>
   reducer(s, { type: "select", index, rows, total })
 
@@ -40,19 +53,19 @@ test("isHidden checks every ancestor", () => {
 })
 
 test("editLine handles typing, paste, backspace, control keys", () => {
-  assert.equal(editLine("ab", "c", key()), "abc")
-  assert.equal(editLine("ab", "cde", key()), "abcde")
-  assert.equal(editLine("ab", "", key({ backspace: true })), "a")
-  assert.equal(editLine("ab", "n", key({ ctrl: true })), null)
-  assert.equal(editLine("ab", "\t", key()), null)
+  assert.equal(editLine("ab", makeKey({ text: "c", base: "c" })), "abc")
+  assert.equal(editLine("ab", makeKey({ name: "paste", text: "cde\n" })), "abcde")
+  assert.equal(editLine("ab", makeKey({ name: "backspace" })), "a")
+  assert.equal(editLine("ab", makeKey({ text: "n", ctrl: true })), null)
+  assert.equal(editLine("ab", makeKey({ name: "tab" })), null)
 })
 
 test("commandFor maps keys and special keys", () => {
-  assert.equal(commandFor("j", key()), "down")
-  assert.equal(commandFor("", key({ downArrow: true })), "down")
-  assert.equal(commandFor("d", key({ ctrl: true })), "pageDown")
-  assert.equal(commandFor("", key({ escape: true })), "back")
-  assert.equal(commandFor("z", key()), undefined)
+  assert.equal(commandFor(makeKey({ text: "j" })), "down")
+  assert.equal(commandFor(makeKey({ name: "down" })), "down")
+  assert.equal(commandFor(makeKey({ text: "d", ctrl: true })), "pageDown")
+  assert.equal(commandFor(makeKey({ name: "escape" })), "back")
+  assert.equal(commandFor(makeKey({ text: "z" })), undefined)
 })
 
 test("parseEntry splits frontmatter from password", () => {
@@ -65,6 +78,37 @@ test("setPassword replaces only the password line", () => {
   assert.equal(setPassword("# Login: me\n\nold\nextra\n", "new"), "# Login: me\n\nnew\nextra\n")
   assert.equal(setPassword("old", "new"), "new")
   assert.equal(setPassword("# Login: me", "new"), "# Login: me\nnew")
+})
+
+test("searchEntries ranks fuzzy matches and returns highlight ranges", () => {
+  const entries: Entry[] = [
+    { path: "cloud", name: "cloud", parent: "", depth: 0, kind: "group", absPath: "/cloud" },
+    {
+      path: "cloud/aws/prod",
+      name: "prod",
+      parent: "cloud/aws",
+      depth: 2,
+      kind: "entry",
+      absPath: "/cloud/aws/prod.gpg",
+    },
+    {
+      path: "email/gmail",
+      name: "gmail",
+      parent: "email",
+      depth: 1,
+      kind: "entry",
+      absPath: "/email/gmail.gpg",
+    },
+  ]
+  const exact = searchEntries(entries, "gmail")
+  assert.equal(exact.length, 1)
+  assert.equal(exact[0].entry.path, "email/gmail")
+  assert.deepEqual(exact[0].matches, [[6, 10]])
+
+  const subseq = searchEntries(entries, "cprd")
+  assert.equal(subseq.length, 1)
+  assert.equal(subseq[0].entry.path, "cloud/aws/prod")
+  assert.ok(subseq[0].matches && subseq[0].matches.length > 0)
 })
 
 test("generatePassword honors length, charsets, and exclusions", () => {
@@ -122,13 +166,11 @@ test("insertReducer manages steps, length clamping, and keeps at least one chars
   assert.equal(s.step, "method")
   assert.equal(s.method, "generate")
 
-  // Length clamps to [MIN, MAX]
   s = insertReducer(s, { type: "length", delta: -100 })
   assert.equal(s.rules.length, MIN_PASSWORD_LENGTH)
   s = insertReducer(s, { type: "length", delta: 500 })
   assert.equal(s.rules.length, MAX_PASSWORD_LENGTH)
 
-  // Disable uppercase (1), lowercase (2), numbers (3) — symbols (4) must refuse to disable
   for (const idx of [1, 2, 3]) {
     s = insertReducer(s, { type: "move-rule", delta: idx - s.ruleIndex })
     s = insertReducer(s, { type: "toggle-rule" })
@@ -143,11 +185,9 @@ test("insertReducer manages steps, length clamping, and keeps at least one chars
   s = insertReducer(s, { type: "toggle-rule" })
   assert.equal(s, beforeLastToggle, "cannot disable the last remaining character class")
 
-  // Custom exclude characters
   s = insertReducer(s, { type: "exclude-chars", value: "$@" })
   assert.equal(s.rules.excludeChars, "$@")
 
-  // Switching to manual and toggling visibility
   s = insertReducer(s, { type: "toggle-method" })
   assert.equal(s.method, "manual")
   s = insertReducer(s, { type: "manual-password", value: "secret" })
@@ -156,9 +196,81 @@ test("insertReducer manages steps, length clamping, and keeps at least one chars
   assert.equal(s.showManualPassword, true)
 })
 
-test("transformFrame replaces full-screen clear with home+erase-to-EOL and sync output", () => {
-  const out = transformFrame("\x1b[2J\x1b[3J\x1b[Hline1\nline2")
-  assert.equal(out, "\x1b[?2026h\x1b[Hline1\x1b[K\nline2\x1b[K\x1b[J\x1b[?2026l")
-  assert.equal(transformFrame("partial"), "\x1b[?2026hpartial\x1b[?2026l")
-  assert.equal(transformFrame(""), "")
+test("TUI renders tree, masked preview, plaintext reveal, filter, and help", async () => {
+  const entries: Entry[] = [
+    { path: "email", name: "email", parent: "", depth: 0, kind: "group", absPath: "/store/email" },
+    {
+      path: "email/gmail",
+      name: "gmail",
+      parent: "email",
+      depth: 1,
+      kind: "entry",
+      absPath: "/store/email/gmail.gpg",
+    },
+  ]
+  let exited: number | null = null
+  const controller = createPashApp("/store", {
+    loadStore: async () => ({ entries, root: "/store", error: null }),
+    passShow: async () => "# Login: me@gmail.com\n\nsuper-secret-pass\n",
+    resolvePassc: async () => "/bin/fake-passc",
+    transientCopy: async () => ({ ok: true, clearIn: 45 }),
+    previewDebounceMs: 0,
+  })
+  const app = createTestApp({
+    columns: 100,
+    rows: 24,
+    view: controller.view,
+    keys: controller.keys,
+  })
+  controller.bind(
+    () => {
+      app.frame.redraw()
+      app.settle()
+    },
+    (code = 0) => {
+      exited = code
+    }
+  )
+  await controller.start()
+  app.settle()
+
+  // Initial screen shows group + entry
+  let screen = app.screen().join("\n")
+  assert.match(screen, /pash \/store/)
+  assert.match(screen, /1 entries/)
+  assert.match(screen, /email\//)
+
+  // Move to email/gmail -> masked preview appears (not plaintext)
+  app.press("j")
+  await new Promise((r) => setTimeout(r, 10))
+  app.settle()
+  screen = app.screen().join("\n")
+  assert.match(screen, /me@gmail\.com/)
+  assert.match(screen, /17 chars/)
+  assert.doesNotMatch(screen, /super-secret-pass/)
+
+  // Press p -> reveals plaintext
+  app.press("p")
+  app.settle()
+  screen = app.screen().join("\n")
+  assert.match(screen, /plaintext visible/)
+  assert.match(screen, /super-secret-pass/)
+
+  // Press / and type gmail -> flat ranked filter
+  app.press("/")
+  app.type("gmail")
+  app.settle()
+  screen = app.screen().join("\n")
+  assert.match(screen, /email\/gmail/)
+  assert.match(screen, /1 of 1 entries/)
+
+  // Esc clears filter, ? opens help, Esc closes help, q quits
+  app.press("escape")
+  app.press("?")
+  app.settle()
+  assert.match(app.screen().join("\n"), /Toggle plaintext preview/)
+  app.press("escape")
+  app.press("q")
+  assert.equal(exited, 0)
+  controller.dispose()
 })

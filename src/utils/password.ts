@@ -1,4 +1,4 @@
-import { randomInt } from "crypto"
+import { randomInt } from "node:crypto"
 
 export interface PasswordRules {
   length: number
@@ -72,7 +72,16 @@ export function togglePasswordRule(rules: PasswordRules, key: BooleanRuleKey): P
     ).length
     if (remaining === 0) return rules
   }
-  return { ...rules, [key]: next }
+  return {
+    length: rules.length,
+    uppercase: key === "uppercase" ? next : rules.uppercase,
+    lowercase: key === "lowercase" ? next : rules.lowercase,
+    numbers: key === "numbers" ? next : rules.numbers,
+    symbols: key === "symbols" ? next : rules.symbols,
+    excludeAmbiguous: key === "excludeAmbiguous" ? next : rules.excludeAmbiguous,
+    excludeShellUnsafe: key === "excludeShellUnsafe" ? next : rules.excludeShellUnsafe,
+    excludeChars: rules.excludeChars,
+  }
 }
 
 export function enabledCharsets(rules: PasswordRules): string[] {
@@ -81,7 +90,13 @@ export function enabledCharsets(rules: PasswordRules): string[] {
     let out = s
     if (rules.excludeAmbiguous) out = out.replace(AMBIGUOUS, "")
     if (rules.excludeShellUnsafe) out = out.replace(SHELL_UNSAFE, "")
-    if (excluded) out = [...out].filter((c) => !excluded.has(c)).join("")
+    if (excluded) {
+      let kept = ""
+      for (const c of out) {
+        if (!excluded.has(c)) kept += c
+      }
+      out = kept
+    }
     return out
   }
   const sets: string[] = []
@@ -115,7 +130,9 @@ export function generatePassword(rules: PasswordRules): string {
 
   for (let i = chars.length - 1; i > 0; i--) {
     const j = randomInt(i + 1)
-    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+    const tmp = chars[i]
+    chars[i] = chars[j]
+    chars[j] = tmp
   }
 
   return chars.join("")

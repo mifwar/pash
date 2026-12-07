@@ -12,9 +12,20 @@ with the matched characters highlighted.
 
 ## Install
 
+### Standalone native binary (no Node / nvm required at runtime)
+
+Requires Node.js >= 24 and a C/LLVM linker (`clang`, preinstalled via Xcode CLT on macOS) at build time. Compiles to a small (~2 MB) native executable with [`tui`](https://tui-sdk.dev) + [`scriptc`](https://scriptc.dev) and installs to `~/.local/bin/pash`:
+
 ```sh
-npm install -g @mifwar/pash
+git clone https://github.com/mifwar/pash.git
+cd pash
+npm ci
+npm run install:bin
 ```
+
+To build locally without installing, run `npm run build` (outputs `dist/pash`).
+
+The package is not published on npm yet, so install it from the GitHub checkout.
 
 ## Usage
 

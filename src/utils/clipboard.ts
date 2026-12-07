@@ -1,7 +1,4 @@
-import { execFile } from "child_process"
-import { promisify } from "util"
-
-const execFileP = promisify(execFile)
+import { execCommand } from "./exec.ts"
 
 /**
  * Resolve the user's `passc` binary.
@@ -9,16 +6,12 @@ const execFileP = promisify(execFile)
  * Order:
  * 1. $PASH_PASSC (test hook / explicit override)
  * 2. `passc` on $PATH
- *
- * Returns null if neither is found. Caller should degrade to direct
- * `tc` invocation (v0.2 — for now we just toast a warning).
  */
 export async function resolvePassc(): Promise<string | null> {
   if (process.env.PASH_PASSC) return process.env.PASH_PASSC
 
   try {
-    const { stdout } = await execFileP("which", ["passc"])
-    const found = stdout.trim()
+    const found = (await execCommand("which", ["passc"])).trim()
     return found || null
   } catch {
     return null
@@ -30,9 +23,7 @@ export async function resolvePassc(): Promise<string | null> {
  * passc/tc pipeline.
  */
 export async function copyText(text: string): Promise<void> {
-  const run = execFileP("pbcopy")
-  run.child.stdin?.end(text)
-  await run
+  await execCommand("pbcopy", [], text)
 }
 
 export type CopyResult = {
@@ -53,7 +44,7 @@ export type CopyResult = {
  */
 export async function transientCopy(passcBin: string, entryPath: string): Promise<CopyResult> {
   try {
-    const { stdout } = await execFileP(passcBin, [entryPath])
+    const stdout = await execCommand(passcBin, [entryPath])
     const match = stdout.match(/Will clear in (\d+) seconds/)
     const clearIn = match?.[1] ? parseInt(match[1], 10) : null
     return { ok: true, clearIn }
