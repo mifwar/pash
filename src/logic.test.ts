@@ -264,6 +264,15 @@ test("TUI renders tree, masked preview, plaintext reveal, filter, and help", asy
   assert.match(screen, /email\/gmail/)
   assert.match(screen, /1 of 1 entries/)
 
+  // Esc clears filter; a query with no matches renders empty results
+  app.press("escape")
+  app.press("/")
+  app.type(";")
+  app.settle()
+  screen = app.screen().join("\n")
+  assert.match(screen, /0 of 1 entries/)
+  assert.match(screen, /no matches/)
+
   // Esc clears filter, ? opens help, Esc closes help, q quits
   app.press("escape")
   app.press("?")

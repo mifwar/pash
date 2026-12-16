@@ -107,7 +107,10 @@ export function createPashApp(storeRoot: string, deps: PashDeps = {}): PashContr
   }
 
   function selectedEntry(): Entry | null {
-    return getRows()[state.selectedIndex]?.entry ?? null
+    // scriptc types rows[i] as never-undefined, so `?.` on an out-of-bounds read leaks null
+    const rows = getRows()
+    const i = state.selectedIndex
+    return i >= 0 && i < rows.length ? rows[i].entry : null
   }
 
   /** Single atomic state commit: clamp selection, sync preview cache, trigger redraw. */
@@ -123,7 +126,7 @@ export function createPashApp(storeRoot: string, deps: PashDeps = {}): PashContr
     })
     if (clamped !== state) state = clamped
 
-    const sel = rows[state.selectedIndex]?.entry ?? null
+    const sel = selectedEntry()
     previewCache.select(sel?.kind === "entry" ? sel.path : null)
 
     if (state !== prev || forceRedraw) redrawFn()
@@ -408,7 +411,7 @@ export function createPashApp(storeRoot: string, deps: PashDeps = {}): PashContr
     const [headerRect, bodyRect, promptRect, helpRect] = split(rect, "rows", [1, -1, 1, 1])
     const searching = state.filterQuery !== ""
     const rows = getRows()
-    const sel = rows[state.selectedIndex]?.entry ?? null
+    const sel = selectedEntry()
     const selectedEntryPath = sel?.kind === "entry" ? sel.path : null
     const revealed = selectedEntryPath !== null && state.revealedPath === selectedEntryPath
 
