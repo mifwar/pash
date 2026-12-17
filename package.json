@@ -1,6 +1,6 @@
 {
   "name": "@mifwar/pash",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "TUI browser for the Unix password store with transient clipboard support.",
   "type": "module",
   "license": "MIT",
