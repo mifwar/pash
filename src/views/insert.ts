@@ -25,7 +25,8 @@ export function drawInsertPanel(frame: Frame, rect: Rect, state: InsertState): v
 
   if (state.step === "path") {
     drawSpans(frame, content.x, y, content, [
-      { text: "Path".padEnd(14), fg: theme.overlay },
+      { text: "Path ", fg: theme.overlay },
+      { text: "❯ ", fg: theme.green },
       { text: state.path, fg: theme.yellow },
       { text: "▌", fg: theme.yellow },
     ])
@@ -54,7 +55,7 @@ export function drawInsertPanel(frame: Frame, rect: Rect, state: InsertState): v
 
   // Mode selector
   const genActive = state.method === "generate"
-  let mx = text(frame, content.x, y, "Mode".padEnd(14), { fg: theme.overlay }, content)
+  let mx = text(frame, content.x, y, "Mode".padEnd(10), { fg: theme.overlay }, content)
   mx = text(
     frame,
     mx,
@@ -135,7 +136,8 @@ function drawManualInput(
 ): void {
   const shown = visible ? password : "•".repeat(password.length)
   drawSpans(frame, content.x, startY, content, [
-    { text: "Password".padEnd(14), fg: theme.overlay },
+    { text: "Password ", fg: theme.overlay },
+    { text: "❯ ", fg: theme.green },
     { text: shown, fg: visible ? theme.red : theme.yellow },
     { text: "▌", fg: theme.yellow },
   ])
