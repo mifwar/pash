@@ -13,7 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        # PRs run on Linux only. Merges also run on Intel macOS: the arm64 runners
+        # (macos-latest) can queue for 15+ minutes and then fail unacquired.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,7 +33,7 @@ jobs:
           ./dist/pash --help
           ./dist/pash --version
       - name: Demo (macOS only)
-        if: matrix.os == 'macos-latest'
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           PASH_PASS=./testdata/scripts/fake-pass.sh \
