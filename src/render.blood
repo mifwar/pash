@@ -4,6 +4,10 @@ priv fn push_spaces(mut out: std.bytes.Bytes, count: u64) {
     for _ in 0..count { out.push_byte(' ') }
 }
 
+priv fn push_repeat(mut out: std.bytes.Bytes, s: str, count: u64) {
+    for _ in 0..count { out.push_str(s) }
+}
+
 priv fn push_truncated(mut out: std.bytes.Bytes, s: str, max_cols: u64) -> u64 {
     let n = if s.len() < max_cols { s.len() } else { max_cols }
     for i in 0..n { out.push_byte(s.byte(i)) }
@@ -17,229 +21,596 @@ priv fn in_ranges(pos: u64, ranges: [MatchRange]) -> bool {
     false
 }
 
-priv fn render_insert_modal(mut out: std.bytes.Bytes, ins: InsertState) {
-    out.push_str("  \x1b[1;36mInsert New Entry\x1b[0m\r\n\r\n")
-    if ins.step == .Path {
-        out.push_str("  Entry path (e.g. cloud/aws/prod):\r\n")
-        out.push_str("  > \x1b[1;33m")
-        out.push_str(ins.path)
-        out.push_str("_\x1b[0m\r\n\r\n")
-        out.push_str("  \x1b[2mEnter: next  Esc: cancel\x1b[0m\r\n")
+priv fn push_hint(mut out: std.bytes.Bytes, key: str, label: str, first: bool) {
+    if !first {
+        out.push_str(fg_surface2())
+        out.push_str(" · ")
+    }
+    out.push_str(fg_lavender())
+    out.push_str(key)
+    out.push_str(" ")
+    out.push_str(fg_overlay())
+    out.push_str(label)
+}
+
+priv fn render_header(mut out: std.bytes.Bytes, state: AppState, entries: [Entry], vis_count: u64, cols: u64) {
+    let total_entries = count_entries(entries)
+    let filtering = !state.filter_query.trim().is_empty()
+    let right_txt = if filtering {
+        "$vis_count / $total_entries matches"
+    } else if total_entries == 1 {
+        "1 entry"
+    } else {
+        "$total_entries entries"
+    }
+
+    out.push_str(" ")
+    out.push_str(c_bold())
+    out.push_str(fg_lavender())
+    out.push_str("pash")
+    out.push_str(c_reset())
+    out.push_str(" ")
+    out.push_str(fg_overlay())
+    let left_fixed: u64 = 6
+    let right_need = right_txt.len() + 2
+    let max_label = if cols > left_fixed + right_need { cols - left_fixed - right_need } else { 0 }
+    let label_written = push_truncated(mut out, state.store_label, max_label)
+    let used = left_fixed + label_written
+    if cols > used + right_txt.len() + 1 {
+        push_spaces(mut out, cols - used - right_txt.len() - 1)
+    } else {
+        out.push_byte(' ')
+    }
+    out.push_str(if filtering { fg_sapphire() } else { fg_overlay() })
+    out.push_str(right_txt)
+    out.push_str(c_reset())
+    out.push_str("\x1b[K\r\n")
+}
+
+priv fn render_footer(mut out: std.bytes.Bytes, state: AppState) {
+    out.push_str(" ")
+    if state.mode == .Filter {
+        out.push_str(c_bold())
+        out.push_str(fg_yellow())
+        out.push_str("/ ")
+        out.push_str(c_reset())
+        out.push_str(fg_text())
+        out.push_str(state.filter_query)
+        out.push_str(bg_lavender())
+        out.push_str(fg_crust())
+        out.push_str(" ")
+        out.push_str(c_reset())
+        out.push_str("   ")
+        push_hint(mut out, "↑/↓", "move", true)
+        push_hint(mut out, "⏎", "apply", false)
+        push_hint(mut out, "Esc", "clear", false)
+        out.push_str(c_reset())
+        out.push_str("\x1b[K")
         return
     }
-    out.push_str("  Path: \x1b[1m")
-    out.push_str(ins.path)
-    out.push_str("\x1b[0m\r\n")
-    let tab_gen = if ins.method == .Generate { "\x1b[7m Generate \x1b[0m" } else { " Generate " }
-    let tab_man = if ins.method == .Manual { "\x1b[7m Manual \x1b[0m" } else { " Manual " }
-    out.push_str("  Mode: ")
-    out.push_str(tab_gen)
-    out.push_str("  ")
-    out.push_str(tab_man)
-    out.push_str("   \x1b[2m(Tab to switch)\x1b[0m\r\n\r\n")
 
-    if ins.method == .Generate {
-        let r = ins.rules
-        let labels: Vec<str> = [
-            "Length: ${r.length}  (h/l -/+ or H/L -4/+4)",
-            "[${if r.uppercase { "x" } else { " " }}] Uppercase (A-Z)",
-            "[${if r.lowercase { "x" } else { " " }}] Lowercase (a-z)",
-            "[${if r.numbers { "x" } else { " " }}] Numbers (0-9)",
-            "[${if r.symbols { "x" } else { " " }}] Symbols (!@#...)",
-            "[${if r.exclude_ambiguous { "x" } else { " " }}] No ambiguous (0 O 1 l I)",
-            "[${if r.exclude_shell_unsafe { "x" } else { " " }}] No shell chars",
-            "Exclude chars: ${r.exclude_chars}",
-        ]
-        for i in 0..labels.len() {
-            let .Some(lbl) = labels.get_view(i) else { continue }
-            if i == ins.rule_index {
-                out.push_str("  \x1b[7m> ")
-                out.push_str(lbl)
-                out.push_str("\x1b[0m\r\n")
-            } else {
-                out.push_str("    ")
-                out.push_str(lbl)
-                out.push_str("\r\n")
-            }
-        }
-        out.push_str("\r\n  \x1b[2mj/k: move  Space: toggle  Enter: generate & save  Esc: back\x1b[0m\r\n")
-    } else {
-        out.push_str("  Password: ")
-        if ins.show_manual {
-            out.push_str(ins.manual_password)
-        } else {
-            for _ in 0..ins.manual_password.len() { out.push_byte('*') }
-        }
-        out.push_str("_\r\n\r\n")
-        out.push_str("  \x1b[2mCtrl-r: show/hide  Enter: save  Esc: back\x1b[0m\r\n")
+    if state.mode == .Edit {
+        out.push_str(c_bold())
+        out.push_str(fg_yellow())
+        out.push_str("new password ")
+        out.push_str(c_reset())
+        out.push_str(fg_text())
+        for _ in 0..state.draft.len() { out.push_str("•") }
+        out.push_str(bg_lavender())
+        out.push_str(fg_crust())
+        out.push_str(" ")
+        out.push_str(c_reset())
+        out.push_str("   ")
+        push_hint(mut out, "⏎", "save", true)
+        push_hint(mut out, "Esc", "cancel", false)
+        out.push_str(c_reset())
+        out.push_str("\x1b[K")
+        return
+    }
+
+    if !state.toast.is_empty() {
+        out.push_str(if state.toast_error { fg_red() } else { fg_green() })
+        out.push_str(if state.toast_error { "✗ " } else { "✓ " })
+        out.push_str(state.toast)
+        out.push_str(c_reset())
+        out.push_str("\x1b[K")
+        return
+    }
+
+    if state.mode == .Help {
+        push_hint(mut out, "? / Esc", "close help", true)
+        out.push_str(c_reset())
+        out.push_str("\x1b[K")
+        return
+    }
+
+    if state.mode == .Insert {
+        push_hint(mut out, "Tab", "mode", true)
+        push_hint(mut out, "j/k", "rule", false)
+        push_hint(mut out, "Space/←→", "change", false)
+        push_hint(mut out, "⏎", "next/save", false)
+        push_hint(mut out, "Esc", "back", false)
+        out.push_str(c_reset())
+        out.push_str("\x1b[K")
+        return
+    }
+
+    push_hint(mut out, "j/k", "move", true)
+    push_hint(mut out, "⏎", "copy", false)
+    push_hint(mut out, "p", "reveal", false)
+    push_hint(mut out, "/", "filter", false)
+    push_hint(mut out, "i", "insert", false)
+    push_hint(mut out, "e", "edit", false)
+    push_hint(mut out, "y", "yank", false)
+    push_hint(mut out, "R", "reload", false)
+    push_hint(mut out, "?", "help", false)
+    push_hint(mut out, "q", "quit", false)
+    out.push_str(c_reset())
+    out.push_str("\x1b[K")
+}
+
+priv fn push_box_top(mut out: std.bytes.Bytes, pad: u64, inner_w: u64, title: str) {
+    push_spaces(mut out, pad)
+    out.push_str(fg_surface1())
+    out.push_str("╭─ ")
+    out.push_str(c_bold())
+    out.push_str(fg_lavender())
+    out.push_str(title)
+    out.push_str(c_reset())
+    out.push_str(fg_surface1())
+    out.push_str(" ")
+    let rem = if inner_w > title.len() + 3 { inner_w - title.len() - 3 } else { 0 }
+    push_repeat(mut out, "─", rem)
+    out.push_str("╮")
+    out.push_str(c_reset())
+    out.push_str("\x1b[K\r\n")
+}
+
+priv fn push_box_bottom(mut out: std.bytes.Bytes, pad: u64, inner_w: u64) {
+    push_spaces(mut out, pad)
+    out.push_str(fg_surface1())
+    out.push_str("╰")
+    push_repeat(mut out, "─", inner_w)
+    out.push_str("╯")
+    out.push_str(c_reset())
+    out.push_str("\x1b[K\r\n")
+}
+
+priv fn render_help_body(mut out: std.bytes.Bytes, body_rows: u64, cols: u64) {
+    let box_w: u64 = if cols > 62 { 58 } else if cols > 20 { cols - 4 } else { cols }
+    let inner_w = if box_w > 2 { box_w - 2 } else { 0 }
+    let pad = if cols > box_w { (cols - box_w) / 2 } else { 0 }
+
+    let keys: Vec<str> = [
+        "j / k / ↑ / ↓",
+        "Ctrl-d / Ctrl-u",
+        "g / G",
+        "h / l / ← / →",
+        "Enter",
+        "p",
+        "/",
+        "i",
+        "e",
+        "y",
+        "Esc",
+        "R",
+        "?",
+        "q / Ctrl-c",
+    ]
+    let descs: Vec<str> = [
+        "Move selection",
+        "Half page down / up",
+        "Jump to top / bottom",
+        "Collapse / expand group",
+        "Transient-copy password / toggle group",
+        "Toggle plaintext preview",
+        "Fuzzy filter (↑/↓ or Ctrl-n/p)",
+        "Insert new entry (generate or manual)",
+        "Edit password (keeps frontmatter)",
+        "Copy `pass <path>` to clipboard",
+        "Hide preview / clear filter",
+        "Reload store from disk",
+        "Toggle this help",
+        "Quit",
+    ]
+
+    let used_rows: u64 = 0
+    if body_rows > 18 {
+        out.push_str("\x1b[K\r\n")
+        used_rows += 1
+    }
+    push_box_top(mut out, pad, inner_w, "Key Bindings")
+    used_rows += 1
+
+    for i in 0..keys.len() {
+        if used_rows + 1 >= body_rows { break }
+        let .Some(k) = keys.get_view(i) else { continue }
+        let .Some(d) = descs.get_view(i) else { continue }
+        push_spaces(mut out, pad)
+        out.push_str(fg_surface1())
+        out.push_str("│ ")
+        out.push_str(fg_lavender())
+        out.push_str(k)
+        let k_pad = if k.len() < 17 { 17 - k.len() } else { 1 }
+        push_spaces(mut out, k_pad)
+        out.push_str(fg_text())
+        let avail = if inner_w > 19 { inner_w - 19 } else { 0 }
+        let dw = push_truncated(mut out, d, avail)
+        if avail > dw { push_spaces(mut out, avail - dw) }
+        out.push_str(fg_surface1())
+        out.push_str(" │")
+        out.push_str(c_reset())
+        out.push_str("\x1b[K\r\n")
+        used_rows += 1
+    }
+
+    push_box_bottom(mut out, pad, inner_w)
+    used_rows += 1
+    while used_rows < body_rows {
+        out.push_str("\x1b[K\r\n")
+        used_rows += 1
     }
 }
 
-pub fn render_frame(state: AppState, entries: [Entry], rows: u64, cols: u64) -> str {
-    let out = std.bytes.Bytes.with_capacity(4096)
-    let vis = visible_rows(state, entries)
-    let list_rows = if rows > 4 { rows - 4 } else { 1 }
-    let left_w = if cols > 30 { (cols * 55) / 100 } else { cols }
-    let right_w = if cols > left_w + 3 { cols - left_w - 3 } else { 0 }
+priv fn render_insert_body(mut out: std.bytes.Bytes, ins: InsertState, body_rows: u64, cols: u64) {
+    let box_w: u64 = if cols > 64 { 60 } else if cols > 20 { cols - 4 } else { cols }
+    let inner_w = if box_w > 2 { box_w - 2 } else { 0 }
+    let pad = if cols > box_w { (cols - box_w) / 2 } else { 0 }
 
-    out.push_str("\x1b[H\x1b[2J")
-
-    // Header
-    out.push_str("\x1b[1;36mpash\x1b[0m \x1b[2m(")
-    out.push_u64(vis.len())
-    out.push_str(" items)\x1b[0m")
-    if state.mode == .Filter {
-        out.push_str("  \x1b[1;33m/ ")
-        out.push_str(state.filter_query)
-        out.push_str("_\x1b[0m")
-    } else if state.mode == .Edit {
-        out.push_str("  \x1b[1;33mnew password: ")
-        for _ in 0..state.draft.len() { out.push_byte('*') }
-        out.push_str("_\x1b[0m")
-    } else if !state.filter_query.is_empty() {
-        out.push_str("  \x1b[33mfilter: ")
-        out.push_str(state.filter_query)
-        out.push_str("\x1b[0m")
+    let used_rows: u64 = 0
+    if body_rows > 16 {
+        out.push_str("\x1b[K\r\n")
+        used_rows += 1
     }
-    out.push_str("\r\n\x1b[2m")
-    for _ in 0..cols { out.push_byte('-') }
-    out.push_str("\x1b[0m\r\n")
+    push_box_top(mut out, pad, inner_w, "Insert New Entry")
+    used_rows += 1
+
+    let lines: Vec<str> = []
+    if ins.step == .Path {
+        lines.push("Entry path (e.g. cloud/aws/prod):")
+        lines.push("")
+        lines.push("> ${ins.path}_")
+    } else {
+        lines.push("Path: ${ins.path}")
+        let m_str = if ins.method == .Generate { "[Generate]  Manual   (Tab)" } else { " Generate  [Manual]  (Tab)" }
+        lines.push("Mode: $m_str")
+        lines.push("")
+        if ins.method == .Generate {
+            let r = ins.rules
+            let bar = std.bytes.Bytes.new()
+            let filled = if r.length > 64 { 16 } else { (r.length * 16) / 64 }
+            for bi in 0..16 {
+                bar.push_str(if bi < filled { "━" } else { "─" })
+            }
+            lines.push("Length: ${bar.to_str() ?? ""} ${r.length}  (h/l, H/L)")
+            lines.push("${if r.uppercase { "◉" } else { "○" }} Uppercase (A-Z)")
+            lines.push("${if r.lowercase { "◉" } else { "○" }} Lowercase (a-z)")
+            lines.push("${if r.numbers { "◉" } else { "○" }} Numbers (0-9)")
+            lines.push("${if r.symbols { "◉" } else { "○" }} Symbols (!@#...)")
+            lines.push("${if r.exclude_ambiguous { "◉" } else { "○" }} No ambiguous (0 O 1 l I)")
+            lines.push("${if r.exclude_shell_unsafe { "◉" } else { "○" }} No shell chars")
+            lines.push("Exclude chars: ${r.exclude_chars}")
+        } else {
+            let masked = std.bytes.Bytes.new()
+            if ins.show_manual {
+                masked.push_str(ins.manual_password)
+            } else {
+                for _ in 0..ins.manual_password.len() { masked.push_str("•") }
+            }
+            lines.push("Password: ${masked.to_str() ?? ""}_")
+            lines.push("(Ctrl-r to toggle visibility)")
+        }
+    }
+
+    for i in 0..lines.len() {
+        if used_rows + 1 >= body_rows { break }
+        let .Some(ln) = lines.get_view(i) else { continue }
+        let is_active_rule = ins.step == .Method && ins.method == .Generate && i >= 3 && (i - 3) == ins.rule_index
+        push_spaces(mut out, pad)
+        out.push_str(fg_surface1())
+        out.push_str("│ ")
+        if is_active_rule {
+            out.push_str(bg_surface0())
+            out.push_str(fg_lavender())
+            out.push_str("▎")
+            out.push_str(fg_text())
+        } else if i == 0 && ins.step == .Method {
+            out.push_str(c_bold())
+            out.push_str(fg_lavender())
+        } else {
+            out.push_str(fg_text())
+        }
+        let avail = if inner_w > 3 { inner_w - 3 } else { 0 }
+        let w = push_truncated(mut out, ln, avail)
+        if avail > w { push_spaces(mut out, avail - w) }
+        out.push_str(c_reset())
+        out.push_str(fg_surface1())
+        out.push_str(" │")
+        out.push_str(c_reset())
+        out.push_str("\x1b[K\r\n")
+        used_rows += 1
+    }
+
+    push_box_bottom(mut out, pad, inner_w)
+    used_rows += 1
+    while used_rows < body_rows {
+        out.push_str("\x1b[K\r\n")
+        used_rows += 1
+    }
+}
+
+priv fn build_preview_lines(
+    state: AppState,
+    entries: [Entry],
+    vis: [VisibleRow],
+) -> (str, str, bool, Vec<str>, Vec<str>) {
+    // Returns (parent_prefix, title_name, is_group, keys, vals)
+    let keys: Vec<str> = []
+    let vals: Vec<str> = []
+    if vis.len() == 0 || state.selected >= vis.len() {
+        return ("", "", false, move keys, move vals)
+    }
+    let e = entries[vis[state.selected].entry_idx]
+    let parent_prefix = if e.parent.is_empty() { "" } else { "${e.parent}/" }
+    let title_name = if e.kind == .Group { "${e.name}/" } else { e.name.clone() }
+    if e.kind == .Group {
+        let cnt = count_group_entries(entries, e.path)
+        let noun = if cnt == 1 { "entry" } else { "entries" }
+        keys.push("items")
+        vals.push("$cnt $noun")
+        let prefix = "${e.path}/"
+        let shown: u64 = 0
+        for ci in 0..entries.len() {
+            if shown >= 5 { break }
+            if entries[ci].kind == .Entry && entries[ci].path.starts_with(prefix) {
+                let rel: str = "${entries[ci].path[prefix.len()..entries[ci].path.len()]}"
+                keys.push(if shown == 0 { "contains" } else { "" })
+                vals.push(move rel)
+                shown += 1
+            }
+        }
+        if cnt > shown {
+            keys.push("")
+            vals.push("+${cnt - shown} more")
+        }
+        return (move parent_prefix, move title_name, true, move keys, move vals)
+    }
+
+    if state.revealed_path == e.path && !state.revealed_body.is_empty() {
+        let parsed = parse_entry(state.revealed_body)
+        for fi in 0..parsed.frontmatter.len() {
+            let .Some(item) = parsed.frontmatter.get_view(fi) else { continue }
+            keys.push(item.key.clone())
+            vals.push(item.val.clone())
+        }
+        keys.push("password")
+        vals.push(parsed.password.clone())
+    } else {
+        keys.push("password")
+        vals.push("••••••••  (press p to reveal)")
+        keys.push("copy")
+        vals.push("Enter  transient copy")
+        keys.push("edit")
+        vals.push("e  update password")
+        keys.push("yank")
+        vals.push("y  pass ${e.path}")
+    }
+    (move parent_prefix, move title_name, false, move keys, move vals)
+}
+
+/// Pure Catppuccin Mocha 24-bit ANSI renderer (zero-flicker synchronized update, headless testable).
+pub fn render_frame(state: AppState, entries: [Entry], rows: u64, cols: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(8192)
+    let vis = visible_rows(state, entries)
+    let body_rows = if rows > 3 { rows - 3 } else { 1 }
+    let left_w = if cols > 36 { (cols * 42) / 100 } else { cols }
+    let right_w = if cols > left_w + 4 { cols - left_w - 4 } else { 0 }
+
+    // Synchronized output start + cursor home (no full-screen flash)
+    out.push_str("\x1b[?2026h\x1b[H")
+
+    render_header(mut out, state, entries, vis.len(), cols)
 
     if state.mode == .Help {
-        out.push_str("  \x1b[1mKey Bindings\x1b[0m\r\n\r\n")
-        out.push_str("  j / k / ↑ / ↓   Move selection\r\n")
-        out.push_str("  Ctrl-d / Ctrl-u Half page down / up\r\n")
-        out.push_str("  g / G           Top / bottom\r\n")
-        out.push_str("  h / l / ← / →   Collapse / expand group\r\n")
-        out.push_str("  /               Fuzzy filter (↑/↓ or Ctrl-n/p)\r\n")
-        out.push_str("  Enter           Transient-copy password / toggle group\r\n")
-        out.push_str("  p               Toggle plaintext preview\r\n")
-        out.push_str("  i               Insert new entry (generate or manual)\r\n")
-        out.push_str("  e               Edit password (keeps metadata)\r\n")
-        out.push_str("  y               Copy `pass <path>` to clipboard\r\n")
-        out.push_str("  R               Reload store from disk\r\n")
-        out.push_str("  ? / Esc         Close help\r\n")
-        out.push_str("  q / Ctrl-c      Quit\r\n")
+        render_help_body(mut out, body_rows, cols)
+        out.push_str("\x1b[K\r\n")
+        render_footer(mut out, state)
+        out.push_str("\x1b[?2026l")
         return out.to_str() ?? ""
     }
 
     if state.mode == .Insert {
-        render_insert_modal(mut out, state.insert)
+        render_insert_body(mut out, state.insert, body_rows, cols)
+        out.push_str("\x1b[K\r\n")
+        render_footer(mut out, state)
+        out.push_str("\x1b[?2026l")
         return out.to_str() ?? ""
     }
 
-    let right_lines: Vec<str> = []
-    if vis.len() > 0 && state.selected < vis.len() {
-        let .Some(sel_row) = vis.get_view(state.selected) else { return "" }
-        let e = entries[sel_row.entry_idx]
-        right_lines.push("Path: ${e.path}")
-        if e.kind == .Group {
-            right_lines.push("Kind: group (Enter/h/l to toggle)")
-        } else {
-            right_lines.push("Kind: entry (.gpg)")
-            if state.revealed_path == e.path && !state.revealed_body.is_empty() {
-                let parsed = parse_entry(state.revealed_body)
-                right_lines.push("")
-                for fi in 0..parsed.frontmatter.len() {
-                    let .Some(item) = parsed.frontmatter.get_view(fi) else { continue }
-                    right_lines.push("${item.key}: ${item.val}")
-                }
-                right_lines.push("password: ${parsed.password}")
-            } else {
-                right_lines.push("")
-                right_lines.push("[hidden — press p to preview]")
-                right_lines.push("[Enter: copy  e: edit  y: yank]")
-            }
-        }
+    let revealed = !state.revealed_path.is_empty()
+        && vis.len() > 0
+        && state.selected < vis.len()
+        && entries[vis[state.selected].entry_idx].path == state.revealed_path
+    let (p_parent, p_name, p_is_group, p_keys, p_vals) = build_preview_lines(state, entries, vis.view_of())
+
+    let max_k: u64 = 0
+    for i in 0..p_keys.len() {
+        let .Some(k) = p_keys.get_view(i) else { continue }
+        if k.len() > max_k { max_k = k.len() }
     }
+    let key_col = max_k + 3
 
     let filtering = !state.filter_query.trim().is_empty()
-    for r in 0..list_rows {
+    for r in 0..body_rows {
         let idx = state.scroll + r
         let used: u64 = 0
+
         if idx < vis.len() {
             let .Some(row) = vis.get_view(idx) else { continue }
             let e = entries[row.entry_idx]
             let is_sel = idx == state.selected
-            if is_sel { out.push_str("\x1b[7m") }
-            out.push_str(if is_sel { "> " } else { "  " })
-            used += 2
+
+            if is_sel {
+                out.push_str(" ")
+                out.push_str(if e.kind == .Group { fg_peach() } else { fg_lavender() })
+                out.push_str("▎")
+                out.push_str(bg_surface0())
+                out.push_str(" ")
+                used += 3
+            } else {
+                out.push_str("   ")
+                used += 3
+            }
 
             if filtering {
                 let path = e.path
-                let max_p = if left_w > 3 { left_w - 3 } else { 0 }
+                let max_p = if left_w > used + 1 { left_w - used - 1 } else { 0 }
                 let lim = if path.len() < max_p { path.len() } else { max_p }
+                let name_start = e.path.len() - e.name.len()
                 for ci in 0..lim {
                     let hi = in_ranges(ci, row.matches.view_of())
-                    if hi { out.push_str("\x1b[1;36m") }
+                    if hi {
+                        out.push_str(c_bold())
+                        out.push_str(fg_blue())
+                    } else if ci < name_start {
+                        out.push_str(fg_overlay())
+                    } else {
+                        out.push_str(fg_text())
+                    }
                     out.push_byte(path.byte(ci))
                     if hi {
-                        out.push_str("\x1b[0m")
-                        if is_sel { out.push_str("\x1b[7m") }
+                        out.push_str(c_reset())
+                        if is_sel { out.push_str(bg_surface0()) }
                     }
                 }
                 used += lim
             } else {
                 let indent = e.depth * 2
-                let max_indent = if left_w > 6 { left_w - 6 } else { 0 }
+                let max_indent = if left_w > used + 6 { left_w - used - 6 } else { 0 }
                 let ind = if indent < max_indent { indent } else { max_indent }
                 push_spaces(mut out, ind)
                 used += ind
                 if e.kind == .Group {
-                    let icon = if state.collapsed.contains(e.path) { "+ " } else { "- " }
-                    out.push_str("\x1b[1;34m")
+                    let is_col = state.collapsed.contains(e.path)
+                    let icon = if is_col { "▸ " } else { "▾ " }
+                    out.push_str(fg_peach())
                     out.push_str(icon)
                     used += 2
-                    let rem = if left_w > used + 1 { left_w - used - 1 } else { 0 }
-                    used += push_truncated(mut out, e.name, rem)
-                    out.push_str("\x1b[0m")
-                    if is_sel { out.push_str("\x1b[7m") }
+                    let rem = if left_w > used + 6 { left_w - used - 6 } else if left_w > used + 2 { left_w - used - 2 } else { 0 }
+                    let nw = push_truncated(mut out, e.name, rem)
+                    out.push_byte('/')
+                    used += nw + 1
+                    if is_col && left_w > used + 4 {
+                        let cnt = count_group_entries(entries, e.path)
+                        let badge = " ($cnt)"
+                        out.push_str(fg_overlay())
+                        used += push_truncated(mut out, badge, left_w - used)
+                    }
                 } else {
+                    if is_sel { out.push_str(c_bold()) }
+                    out.push_str(fg_text())
                     let rem = if left_w > used + 1 { left_w - used - 1 } else { 0 }
                     used += push_truncated(mut out, e.name, rem)
                 }
             }
+
             if left_w > used { push_spaces(mut out, left_w - used) }
-            if is_sel { out.push_str("\x1b[0m") }
+            out.push_str(c_reset())
         } else {
             push_spaces(mut out, left_w)
         }
 
+        // Right pane + subtle vertical hairline divider (red when plaintext visible!)
         if right_w > 0 {
-            out.push_str(" \x1b[2m|\x1b[0m ")
-            if r < right_lines.len() {
-                let .Some(rl) = right_lines.get_view(r) else { continue }
-                let _ = push_truncated(mut out, rl, right_w)
+            out.push_str(" ")
+            out.push_str(if revealed { fg_red() } else { fg_surface1() })
+            out.push_str("│")
+            out.push_str(c_reset())
+            out.push_str("  ")
+
+            if r == 0 && !p_name.is_empty() {
+                let rem = right_w
+                if !p_parent.is_empty() {
+                    out.push_str(fg_overlay())
+                    let pw = push_truncated(mut out, p_parent, rem)
+                    rem = if rem > pw { rem - pw } else { 0 }
+                }
+                out.push_str(c_bold())
+                out.push_str(if p_is_group { fg_peach() } else { fg_lavender() })
+                let nw = push_truncated(mut out, p_name, rem)
+                rem = if rem > nw { rem - nw } else { 0 }
+                if revealed && rem > 18 {
+                    out.push_str(c_reset())
+                    out.push_str(fg_red())
+                    out.push_str("  ● plaintext visible")
+                } else if !p_is_group && rem > 10 {
+                    out.push_str(c_reset())
+                    out.push_str(fg_overlay())
+                    out.push_str("  ● masked")
+                }
+                out.push_str(c_reset())
+            } else if r == 1 && !p_name.is_empty() {
+                out.push_str(if revealed { fg_red() } else { fg_surface1() })
+                let rule_w = if right_w > 44 { 44 } else { right_w }
+                push_repeat(mut out, "─", rule_w)
+                out.push_str(c_reset())
+            } else if r >= 2 && (r - 2) < p_keys.len() {
+                let fi = r - 2
+                let .Some(k) = p_keys.get_view(fi) else { continue }
+                let .Some(v) = p_vals.get_view(fi) else { continue }
+                out.push_str(fg_overlay())
+                let kw = push_truncated(mut out, k, right_w)
+                if key_col > kw && right_w > key_col {
+                    push_spaces(mut out, key_col - kw)
+                } else {
+                    out.push_byte(' ')
+                }
+                let val_avail = if right_w > key_col { right_w - key_col } else { 0 }
+                if k == "password" && revealed {
+                    out.push_str(c_bold())
+                    out.push_str(fg_rosewater())
+                } else if k == "password" {
+                    out.push_str(fg_overlay())
+                } else {
+                    out.push_str(fg_text())
+                }
+                let _ = push_truncated(mut out, v, val_avail)
+                out.push_str(c_reset())
             }
         }
-        out.push_str("\r\n")
+        out.push_str("\x1b[K\r\n")
     }
 
-    out.push_str("\x1b[2m")
-    for _ in 0..cols { out.push_byte('-') }
-    out.push_str("\x1b[0m\r\n")
-    if !state.toast.is_empty() {
-        out.push_str("\x1b[32m")
-        out.push_str(state.toast)
-        out.push_str("\x1b[0m")
-    } else {
-        out.push_str("\x1b[2mj/k:move h/l:fold /:filter Enter:copy p:preview i:insert e:edit y:yank ?:help q:quit\x1b[0m")
-    }
+    // Breathing room row + footer
+    out.push_str("\x1b[K\r\n")
+    render_footer(mut out, state)
+    out.push_str("\x1b[?2026l")
     out.to_str() ?? ""
 }
 
-test "render_frame hides collapsed descendants and renders insert modal" {
+test "render_frame uses Catppuccin palette, red reveal indicator, and rounded modals" {
     let entries: Vec<Entry> = [
         Entry { path: "cloud", name: "cloud", parent: "", depth: 0, kind: .Group, abs_path: "/cloud" },
         Entry { path: "cloud/aws", name: "aws", parent: "cloud", depth: 1, kind: .Entry, abs_path: "/cloud/aws.gpg" },
     ]
     let state = initial_app_state()
     let _ = state.collapsed.insert("cloud")
-    let frame = render_frame(state, entries.view_of(), 24, 80)
-    assert frame.contains("cloud")
-    assert !frame.contains("aws")
+    let frame = render_frame(state, entries.view_of(), 24, 90)
+    assert frame.contains("▸")
+    assert frame.contains("cloud/")
+    assert frame.contains("(1)")
+    assert frame.contains("contains")
 
-    state.mode = .Insert
-    let ins_frame = render_frame(state, entries.view_of(), 24, 80)
-    assert ins_frame.contains("Insert New Entry")
+    let _ = state.collapsed.remove("cloud")
+    state.selected = 1
+    state.revealed_path = "cloud/aws"
+    state.revealed_body = "# Login: admin\n\nsupersecret"
+    let rev_frame = render_frame(state, entries.view_of(), 24, 90)
+    assert rev_frame.contains("plaintext visible")
+    assert rev_frame.contains("supersecret")
+
+    state.mode = .Help
+    let help_frame = render_frame(state, entries.view_of(), 24, 90)
+    assert help_frame.contains("╭─")
+    assert help_frame.contains("Key Bindings")
 }

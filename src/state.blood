@@ -14,6 +14,7 @@ pub fn initial_insert_state() -> InsertState {
 
 pub fn initial_app_state() -> AppState {
     AppState {
+        store_label: "~/.password-store",
         mode: .Normal,
         selected: 0,
         scroll: 0,
@@ -23,8 +24,28 @@ pub fn initial_app_state() -> AppState {
         revealed_path: "",
         revealed_body: "",
         toast: "",
+        toast_error: false,
         insert: initial_insert_state(),
     }
+}
+
+pub fn count_entries(entries: [Entry]) -> u64 {
+    let n: u64 = 0
+    for i in 0..entries.len() {
+        if entries[i].kind == .Entry { n += 1 }
+    }
+    n
+}
+
+pub fn count_group_entries(entries: [Entry], group_path: str) -> u64 {
+    let prefix = "$group_path/"
+    let n: u64 = 0
+    for i in 0..entries.len() {
+        if entries[i].kind == .Entry && entries[i].path.starts_with(prefix) {
+            n += 1
+        }
+    }
+    n
 }
 
 pub fn is_hidden(collapsed: Set<str>, parent: str) -> bool {

@@ -1,0 +1,28 @@
+namespace pash
+
+// Catppuccin Mocha 24-bit ANSI foreground & background sequences
+pub fn c_reset() -> str { "\x1b[0m" }
+pub fn c_bold() -> str { "\x1b[1m" }
+
+// Text
+pub fn fg_text() -> str { "\x1b[38;2;205;214;244m" }      // #cdd6f4
+pub fn fg_subtext() -> str { "\x1b[38;2;166;173;200m" }   // #a6adc8
+pub fn fg_overlay() -> str { "\x1b[38;2;108;112;134m" }   // #6c7086
+
+// Accents
+pub fn fg_lavender() -> str { "\x1b[38;2;180;190;254m" }  // #b4befe
+pub fn fg_blue() -> str { "\x1b[38;2;137;180;250m" }      // #89b4fa
+pub fn fg_sapphire() -> str { "\x1b[38;2;116;199;236m" }  // #74c7ec
+pub fn fg_green() -> str { "\x1b[38;2;166;227;161m" }     // #a6e3a1
+pub fn fg_yellow() -> str { "\x1b[38;2;249;226;175m" }    // #f9e2af
+pub fn fg_peach() -> str { "\x1b[38;2;250;179;135m" }     // #fab387
+pub fn fg_red() -> str { "\x1b[38;2;243;139;168m" }       // #f38ba8
+pub fn fg_rosewater() -> str { "\x1b[38;2;245;224;220m" } // #f5e0dc
+
+// Surfaces
+pub fn fg_surface1() -> str { "\x1b[38;2;69;71;90m" }     // #45475a
+pub fn fg_surface2() -> str { "\x1b[38;2;88;91;112m" }    // #585b70
+pub fn bg_surface0() -> str { "\x1b[48;2;49;50;68m" }     // #313244
+pub fn bg_surface1() -> str { "\x1b[48;2;69;71;90m" }     // #45475a
+pub fn bg_lavender() -> str { "\x1b[48;2;180;190;254m" }  // #b4befe
+pub fn fg_crust() -> str { "\x1b[38;2;17;17;27m" }        // #11111b
