@@ -13,29 +13,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # PRs run on Linux only. Merges also run on Intel macOS: the arm64 runners
-        # (macos-latest) can queue for 15+ minutes and then fail unacquired.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-15-intel"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh --version 0.0.23
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          rm -f install.sh
+      - name: Check & test
+        run: |
+          blood check
+          blood test
+      - name: Build release
+        run: |
+          mkdir -p dist
+          blood build --release -o dist/pash
       - name: Smoke test
         shell: bash
         run: |
           ./dist/pash --help
           ./dist/pash --version
-      - name: Demo (macOS only)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          PASH_PASS=./testdata/scripts/fake-pass.sh \
-          PASH_PASSC=./testdata/scripts/fake-passc.sh \
-          timeout 2 ./dist/pash --store ./testdata/store < /dev/null || true

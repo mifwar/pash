@@ -19,20 +19,23 @@ jobs:
         include:
           - os: macos-latest
             target: darwin-arm64
-          - os: macos-15-intel
-            target: darwin-x64
           - os: ubuntu-latest
             target: linux-x64
           - os: ubuntu-24.04-arm
             target: linux-arm64
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-      - run: npm ci
-      - run: npm run build
+      - name: Install Blood
+        shell: bash
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh --version 0.0.23
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          rm -f install.sh
+      - name: Build release
+        run: |
+          mkdir -p dist
+          blood build --release -o dist/pash
       - name: Smoke test
         run: |
           ./dist/pash --version

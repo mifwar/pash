@@ -1,0 +1,129 @@
+namespace pash
+
+pub fn initial_insert_state() -> InsertState {
+    InsertState {
+        step: .Path,
+        path: "",
+        method: .Generate,
+        rule_index: 0,
+        rules: default_password_rules(),
+        manual_password: "",
+        show_manual: false,
+    }
+}
+
+pub fn initial_app_state() -> AppState {
+    AppState {
+        mode: .Normal,
+        selected: 0,
+        scroll: 0,
+        filter_query: "",
+        draft: "",
+        collapsed: Set.new(),
+        revealed_path: "",
+        revealed_body: "",
+        toast: "",
+        insert: initial_insert_state(),
+    }
+}
+
+pub fn is_hidden(collapsed: Set<str>, parent: str) -> bool {
+    if parent.is_empty() { return false }
+    let cur = parent.clone()
+    while !cur.is_empty() {
+        if collapsed.contains(cur) { return true }
+        let last_slash: i64 = -1
+        for i in 0..cur.len() {
+            if cur.byte(i) == '/' { last_slash = i.to_i64() }
+        }
+        if last_slash < 0 { break }
+        let next: str = "${cur[0..last_slash.to_u64()]}"
+        cur = move next
+    }
+    false
+}
+
+pub fn visible_rows(state: AppState, entries: [Entry]) -> Vec<VisibleRow> {
+    if !state.filter_query.trim().is_empty() {
+        let hits = search_entries(entries, state.filter_query)
+        let out: Vec<VisibleRow> = []
+        for i in 0..hits.len() {
+            let .Some(h) = hits.get_view(i) else { continue }
+            let ms: Vec<MatchRange> = []
+            for j in 0..h.ranges.len() { ms.push(h.ranges[j]) }
+            out.push(VisibleRow { entry_idx: h.entry_idx, matches: move ms })
+        }
+        return out
+    }
+    let out: Vec<VisibleRow> = []
+    for i in 0..entries.len() {
+        if !is_hidden(state.collapsed, entries[i].parent) {
+            out.push(VisibleRow { entry_idx: i, matches: [] })
+        }
+    }
+    out
+}
+
+pub fn select_clamped(mut state: AppState, target: i64, list_rows: u64, total: u64) {
+    if total == 0 {
+        state.selected = 0
+        state.scroll = 0
+        return
+    }
+    let idx: u64 = if target < 0 {
+        0
+    } else if target.to_u64() >= total {
+        total - 1
+    } else {
+        target.to_u64()
+    }
+    state.selected = idx
+    if idx < state.scroll {
+        state.scroll = idx
+    } else if list_rows > 0 && idx >= state.scroll + list_rows {
+        state.scroll = idx - list_rows + 1
+    }
+    let max_scroll = if total > list_rows { total - list_rows } else { 0 }
+    if state.scroll > max_scroll { state.scroll = max_scroll }
+}
+
+pub fn edit_line_key(value: str, key: i32) -> Option<str> {
+    if key == 127 || key == 8 {
+        if value.is_empty() { return .Some("") }
+        let nl = value.len() - 1
+        let shorter: str = "${value[0..nl]}"
+        return .Some(move shorter)
+    }
+    if key >= 32 && key < 127 {
+        let b = std.bytes.Bytes.new()
+        b.push_str(value)
+        b.push_byte(key.to_u8())
+        return .Some(b.to_str() ?? value.clone())
+    }
+    .None
+}
+
+pub fn has_entry_path(entries: [Entry], path: str) -> bool {
+    for i in 0..entries.len() {
+        if entries[i].kind == .Entry && entries[i].path == path { return true }
+    }
+    false
+}
+
+test "select_clamped and is_hidden match pash semantics" {
+    let s = initial_app_state()
+    select_clamped(mut s, 7, 5, 20)
+    assert s.selected == 7 && s.scroll == 3
+    select_clamped(mut s, 5, 5, 20)
+    assert s.selected == 5 && s.scroll == 3
+    select_clamped(mut s, 99, 5, 20)
+    assert s.selected == 19 && s.scroll == 15
+    select_clamped(mut s, -4, 5, 20)
+    assert s.selected == 0 && s.scroll == 0
+
+    let _ = s.collapsed.insert("cloud")
+    assert is_hidden(s.collapsed, "cloud/aws")
+    assert is_hidden(s.collapsed, "cloud")
+    assert !is_hidden(s.collapsed, "cloudy")
+    assert !is_hidden(s.collapsed, "")
+}

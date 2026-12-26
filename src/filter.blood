@@ -1,0 +1,151 @@
+namespace pash
+
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+
+priv fn to_lower_ascii(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..s.len() {
+        out.push(ascii_lower_byte(s.byte(i)))
+    }
+    out
+}
+
+priv fn find_subslice(hay: [u8], needle: [u8], from: u64) -> Option<u64> {
+    let h_len = hay.len()
+    let n_len = needle.len()
+    if n_len == 0 { return .Some(from) }
+    if from + n_len > h_len { return .None }
+    let limit = h_len - n_len + 1
+    let first = needle[0]
+    for i in from..limit {
+        if hay[i] == first {
+            let matched = for j in 1..n_len {
+                if hay[i + j] != needle[j] { break false }
+            } else {
+                true
+            }
+            if matched { return .Some(i) }
+        }
+    }
+    .None
+}
+
+pub fn score_path(path: str, name_start: u64, needle_lower: [u8]) -> Option<ScoredMatch> {
+    let q_len = needle_lower.len()
+    let h_len = path.len()
+    if q_len == 0 {
+        return .Some(ScoredMatch { score: 0, ranges: [] })
+    }
+    if q_len > h_len { return .None }
+
+    let hay_vec = to_lower_ascii(path)
+    let hay = hay_vec.view_of()
+
+    if find_subslice(hay, needle_lower, name_start) is .Some(exact_in_name) {
+        let boundary_bonus: i64 = if exact_in_name == name_start { 40 } else { 20 }
+        let score: i64 = 200 + boundary_bonus - (h_len - q_len).to_i64()
+        let ranges: Vec<MatchRange> = [MatchRange { start: exact_in_name, end: exact_in_name + q_len - 1 }]
+        return .Some(ScoredMatch { score: score, ranges: move ranges })
+    }
+
+    if find_subslice(hay, needle_lower, 0) is .Some(exact_in_path) {
+        let boundary = exact_in_path == 0 || hay[exact_in_path - 1] == '/'
+        let b_bonus: i64 = if boundary { 25 } else { 0 }
+        let score: i64 = 150 + b_bonus - (h_len - q_len).to_i64()
+        let ranges: Vec<MatchRange> = [MatchRange { start: exact_in_path, end: exact_in_path + q_len - 1 }]
+        return .Some(ScoredMatch { score: score, ranges: move ranges })
+    }
+
+    let positions: Vec<u64> = []
+    let qi: u64 = 0
+    for hi in 0..h_len {
+        if qi >= q_len { break }
+        if hay[hi] == needle_lower[qi] {
+            positions.push(hi)
+            qi += 1
+        }
+    }
+    if qi < q_len { return .None }
+
+    let score: i64 = 0
+    let consecutive: i64 = 0
+    let range_start: u64 = 0
+    let ranges: Vec<MatchRange> = []
+    let p_len = positions.len()
+
+    for i in 0..p_len {
+        let pos = positions[i]
+        let is_consec = i > 0 && pos == positions[i - 1] + 1 && ranges.len() > 0
+        if is_consec {
+            consecutive += 1
+            score += 10 + consecutive * 4
+            let last = ranges.len() - 1
+            ranges[last] = MatchRange { start: range_start, end: pos }
+        } else {
+            consecutive = 0
+            range_start = pos
+            ranges.push(MatchRange { start: pos, end: pos })
+            if pos == 0 || hay[pos - 1] == '/' {
+                score += 16
+            } else if hay[pos - 1] == '-' || hay[pos - 1] == '_' || hay[pos - 1] == '.' {
+                score += 10
+            } else {
+                score += 2
+            }
+        }
+        if pos >= name_start { score += 6 }
+    }
+
+    let span = positions[p_len - 1] - positions[0] + 1
+    score -= (span - q_len).to_i64()
+    score -= ((h_len - q_len) / 4).to_i64()
+
+    .Some(ScoredMatch { score: score, ranges: move ranges })
+}
+
+pub fn search_entries(entries: [Entry], query: str) -> Vec<SearchRow> {
+    let trimmed = query.trim()
+    if trimmed.is_empty() { return [] }
+    let needle_vec = to_lower_ascii(trimmed)
+    let needle = needle_vec.view_of()
+
+    let results: Vec<SearchRow> = []
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.kind != .Entry { continue }
+        let name_start = e.path.len() - e.name.len()
+        if score_path(e.path, name_start, needle) is .Some(hit) {
+            results.push(SearchRow {
+                entry_idx: i,
+                score: hit.score,
+                ranges: move hit.ranges,
+            })
+        }
+    }
+
+    results.sort_by { a, b =>
+        if a.score > b.score { return .Less }
+        if a.score < b.score { return .Greater }
+        cmp_str_asc(entries[a.entry_idx].path, entries[b.entry_idx].path)
+    }
+    results
+}
+
+test "search_entries ranks fuzzy matches and returns highlight ranges" {
+    let entries: Vec<Entry> = [
+        Entry { path: "cloud", name: "cloud", parent: "", depth: 0, kind: .Group, abs_path: "/cloud" },
+        Entry { path: "cloud/aws/prod", name: "prod", parent: "cloud/aws", depth: 2, kind: .Entry, abs_path: "/cloud/aws/prod.gpg" },
+        Entry { path: "email/gmail", name: "gmail", parent: "email", depth: 1, kind: .Entry, abs_path: "/email/gmail.gpg" },
+    ]
+    let exact = search_entries(entries.view_of(), "gmail")
+    assert exact.len() == 1
+    assert exact[0].entry_idx == 2
+    assert exact[0].ranges[0] == MatchRange { start: 6, end: 10 }
+
+    let subseq = search_entries(entries.view_of(), "cprd")
+    assert subseq.len() == 1
+    assert subseq[0].entry_idx == 1
+    assert subseq[0].ranges.len() > 0
+}

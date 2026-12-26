@@ -1,0 +1,351 @@
+namespace pash
+
+priv fn handle_insert_key(
+    mut state: AppState,
+    key: i32,
+    store_root: str,
+    mut entries: Vec<Entry>,
+    list_rows: u64,
+) needs { std.sys.Env, std.sys.Fs, Tty } {
+    if state.insert.step == .Path {
+        if key == 27 {
+            state.mode = .Normal
+            return
+        }
+        if key == 13 {
+            let p = state.insert.path.trim()
+            if p.is_empty() || p.contains(" ") || p.contains("\t") {
+                state.toast = "Path must be non-empty with no whitespace"
+                return
+            }
+            if has_entry_path(entries.view_of(), p) {
+                state.toast = "$p already exists (press e to edit)"
+                return
+            }
+            state.insert.path = move p
+            state.insert.step = .Method
+            return
+        }
+        if edit_line_key(state.insert.path, key) is .Some(v) {
+            state.insert.path = move v
+        }
+        return
+    }
+
+    if key == 27 {
+        state.insert.step = .Path
+        return
+    }
+    if key == 9 {
+        state.insert.method = if state.insert.method == .Generate { .Manual } else { .Generate }
+        return
+    }
+    if key == 13 {
+        let pw = if state.insert.method == .Generate {
+            generate_password(state.insert.rules)
+        } else {
+            state.insert.manual_password.clone()
+        }
+        if pw.is_empty() {
+            state.toast = "Password cannot be empty"
+            return
+        }
+        let ok = pass_insert(state.insert.path, "$pw\n")
+        state.mode = .Normal
+        if ok {
+            entries = load_store(store_root)
+            select_clamped(mut state, 0, list_rows, entries.len())
+            state.toast = "saved ${state.insert.path}"
+        } else {
+            state.toast = "failed to insert ${state.insert.path}"
+        }
+        return
+    }
+
+    if state.insert.method == .Generate {
+        let idx = state.insert.rule_index
+        if idx == 7 {
+            if key == 1001 {
+                state.insert.rule_index = 6
+            } else if edit_line_key(state.insert.rules.exclude_chars, key) is .Some(v) {
+                state.insert.rules.exclude_chars = move v
+            }
+            return
+        }
+        if key == 'j' || key == 1002 {
+            if idx < 7 { state.insert.rule_index = idx + 1 }
+        } else if key == 'k' || key == 1001 {
+            if idx > 0 { state.insert.rule_index = idx - 1 }
+        } else if idx == 0 {
+            if key == 'h' || key == 1004 || key == '-' { adjust_password_length(mut state.insert.rules, -1) }
+            else if key == 'l' || key == 1003 || key == '+' || key == '=' { adjust_password_length(mut state.insert.rules, 1) }
+            else if key == 'H' { adjust_password_length(mut state.insert.rules, -4) }
+            else if key == 'L' { adjust_password_length(mut state.insert.rules, 4) }
+        } else if key == ' ' || key == 'h' || key == 'l' || key == 1003 || key == 1004 {
+            toggle_password_rule(mut state.insert.rules, idx)
+        }
+        return
+    }
+
+    if key == 18 {
+        state.insert.show_manual = !state.insert.show_manual
+    } else if edit_line_key(state.insert.manual_password, key) is .Some(v) {
+        state.insert.manual_password = move v
+    }
+}
+
+priv fn run_tui(store_root: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, Tty } fails { std.sys.IoError } {
+    let entries = load_store(store_root)
+    if Tty.enter_raw() != 0 {
+        std.sys.Stdio.eprintln("pash: requires an interactive terminal (use --help for CLI options)")
+        return 1
+    }
+    defer {
+        let _ = try std.sys.Stdio.write_out("\x1b[?25h\x1b[?1049l")
+        Tty.leave_raw()
+    }
+    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l")?
+
+    let state = initial_app_state()
+    let running = true
+    while running {
+        let rows_i: i32 = 24
+        let cols_i: i32 = 80
+        Tty.size(mut rows_i, mut cols_i)
+        let rows = if rows_i > 0 { rows_i.to_u64() } else { 24 }
+        let cols = if cols_i > 0 { cols_i.to_u64() } else { 80 }
+        let list_rows = if rows > 4 { rows - 4 } else { 1 }
+
+        let frame = render_frame(state, entries.view_of(), rows, cols)
+        std.sys.Stdio.write_out(frame)?
+
+        let key = Tty.read_key()
+        if key < 0 || key == 3 { break }
+
+        let vis = visible_rows(state, entries.view_of())
+        let total = vis.len()
+
+        if state.mode == .Help {
+            if key == '?' || key == 27 || key == 'q' { state.mode = .Normal }
+            continue
+        }
+
+        if state.mode == .Insert {
+            handle_insert_key(mut state, key, store_root, mut entries, list_rows)
+            continue
+        }
+
+        if state.mode == .Edit {
+            if key == 27 {
+                state.mode = .Normal
+                state.draft = ""
+            } else if key == 13 {
+                if state.selected < total && !state.draft.is_empty() {
+                    let .Some(row) = vis.get_view(state.selected) else { continue }
+                    let e = entries[row.entry_idx]
+                    let existing = pass_show(e.path) ?? ""
+                    let updated = set_password(existing, state.draft)
+                    let ok = pass_insert(e.path, updated)
+                    if ok {
+                        state.toast = "updated ${e.path}"
+                        if state.revealed_path == e.path { state.revealed_body = move updated }
+                    } else {
+                        state.toast = "failed to update ${e.path}"
+                    }
+                }
+                state.mode = .Normal
+                state.draft = ""
+            } else if edit_line_key(state.draft, key) is .Some(v) {
+                state.draft = move v
+            }
+            continue
+        }
+
+        if state.mode == .Filter {
+            if key == 27 {
+                state.mode = .Normal
+                state.filter_query = ""
+                select_clamped(mut state, 0, list_rows, entries.len())
+            } else if key == 13 {
+                state.mode = .Normal
+            } else if key == 1002 || key == 14 {
+                select_clamped(mut state, state.selected.to_i64() + 1, list_rows, total)
+            } else if key == 1001 || key == 16 {
+                select_clamped(mut state, state.selected.to_i64() - 1, list_rows, total)
+            } else if edit_line_key(state.filter_query, key) is .Some(v) {
+                state.filter_query = move v
+                state.selected = 0
+                state.scroll = 0
+            }
+            continue
+        }
+
+        // Normal mode
+        state.toast = ""
+        if key == 'q' {
+            running = false
+        } else if key == '?' {
+            state.mode = .Help
+        } else if key == '/' {
+            state.mode = .Filter
+        } else if key == 'i' {
+            state.insert = initial_insert_state()
+            state.mode = .Insert
+        } else if key == 'e' && state.selected < total {
+            let .Some(row) = vis.get_view(state.selected) else { continue }
+            if entries[row.entry_idx].kind == .Entry {
+                state.draft = ""
+                state.mode = .Edit
+            }
+        } else if key == 27 {
+            if !state.revealed_path.is_empty() {
+                state.revealed_path = ""
+                state.revealed_body = ""
+            } else if !state.filter_query.is_empty() {
+                state.filter_query = ""
+                select_clamped(mut state, 0, list_rows, entries.len())
+            }
+        } else if key == 'j' || key == 1002 {
+            select_clamped(mut state, state.selected.to_i64() + 1, list_rows, total)
+        } else if key == 'k' || key == 1001 {
+            select_clamped(mut state, state.selected.to_i64() - 1, list_rows, total)
+        } else if key == 4 {
+            let half = if list_rows > 2 { (list_rows / 2).to_i64() } else { 1 }
+            select_clamped(mut state, state.selected.to_i64() + half, list_rows, total)
+        } else if key == 21 {
+            let half = if list_rows > 2 { (list_rows / 2).to_i64() } else { 1 }
+            select_clamped(mut state, state.selected.to_i64() - half, list_rows, total)
+        } else if key == 'g' {
+            select_clamped(mut state, 0, list_rows, total)
+        } else if key == 'G' {
+            select_clamped(mut state, total.to_i64() - 1, list_rows, total)
+        } else if key == 'R' {
+            entries = load_store(store_root)
+            select_clamped(mut state, 0, list_rows, entries.len())
+            state.toast = "reloaded ${entries.len()} items"
+        } else if (key == 'h' || key == 1004) && state.selected < total {
+            let .Some(row) = vis.get_view(state.selected) else { continue }
+            let e = entries[row.entry_idx]
+            if e.kind == .Group && !state.collapsed.contains(e.path) {
+                let _ = state.collapsed.insert(e.path.clone())
+            }
+        } else if (key == 'l' || key == 1003) && state.selected < total {
+            let .Some(row) = vis.get_view(state.selected) else { continue }
+            let e = entries[row.entry_idx]
+            if e.kind == .Group {
+                let _ = state.collapsed.remove(e.path)
+            }
+        } else if key == 13 && state.selected < total {
+            let .Some(row) = vis.get_view(state.selected) else { continue }
+            let e = entries[row.entry_idx]
+            if e.kind == .Group {
+                if state.collapsed.contains(e.path) {
+                    let _ = state.collapsed.remove(e.path)
+                } else {
+                    let _ = state.collapsed.insert(e.path.clone())
+                }
+            } else {
+                state.toast = transient_copy(e.path)
+            }
+        } else if key == 'p' && state.selected < total {
+            let .Some(row) = vis.get_view(state.selected) else { continue }
+            let e = entries[row.entry_idx]
+            if e.kind == .Entry {
+                if state.revealed_path == e.path {
+                    state.revealed_path = ""
+                    state.revealed_body = ""
+                } else {
+                    if pass_show(e.path) is .Some(body) {
+                        state.revealed_path = e.path.clone()
+                        state.revealed_body = move body
+                    } else {
+                        state.toast = "failed to decrypt ${e.path}"
+                    }
+                }
+            }
+        } else if key == 'y' && state.selected < total {
+            let .Some(row) = vis.get_view(state.selected) else { continue }
+            let e = entries[row.entry_idx]
+            let txt = "pass ${e.path}"
+            let bytes = std.bytes.of_str(txt)
+            let rc = Tty.copy_clipboard(bytes.view_of(), bytes.len().to_i32())
+            state.toast = if rc == 0 { "yanked: $txt" } else { "clipboard copy failed" }
+        }
+    }
+    0
+}
+
+priv fn help_text() -> str {
+    """
+  TUI browser for the Unix password store with transient clipboard support.
+
+  Usage
+    $$ pash [path]
+
+  Options
+    --store      Override password store root (default: $$PASSWORD_STORE_DIR or ~/.password-store)
+    --version    Show version
+    --help       Show this help
+
+  Key bindings
+    j / ↓        Move down
+    k / ↑        Move up
+    Ctrl-d       Half page down
+    Ctrl-u       Half page up
+    g / G        Jump to top / bottom
+    h / ←        Collapse group
+    l / →        Expand group
+    Enter        Transient-copy password / toggle group
+    p            Toggle plaintext preview
+    /            Filter (fuzzy; ↑/↓ or Ctrl-n/p to move)
+    i            Insert new entry (generate or manual)
+    e            Edit password (keeps metadata)
+    y            Copy `pass <path>`
+    Esc          Hide preview / clear filter
+    R            Reload store from disk
+    ?            Toggle help
+    q / Ctrl-c   Quit
+"""
+}
+
+priv fn resolve_store_root() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("PASSWORD_STORE_DIR") is .Some(d) {
+        if !d.is_empty() { return d }
+    }
+    let home = std.sys.Env.var("HOME") ?? "."
+    "$home/.password-store"
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    provide { Tty } {
+        let args = std.os.args()
+        let store = ""
+        let i: u64 = 0
+        while i < args.len() {
+            let .Some(a) = args.get_view(i) else { break }
+            if a == "--help" || a == "-h" {
+                std.sys.Stdio.write_out(help_text())?
+                return 0
+            }
+            if a == "--version" || a == "-v" {
+                std.sys.Stdio.write_out("0.3.0\n")?
+                return 0
+            }
+            if a == "--store" && i + 1 < args.len() {
+                store = args.get_cloned(i + 1) ?? ""
+                i += 2
+            } else if a.starts_with("--store=") {
+                let rest: str = "${a[8..a.len()]}"
+                store = move rest
+                i += 1
+            } else if !a.starts_with("-") && store.is_empty() {
+                store = args.get_cloned(i) ?? ""
+                i += 1
+            } else {
+                i += 1
+            }
+        }
+        let root = if store.is_empty() { resolve_store_root() } else { store }
+        run_tui(root)?
+    }
+}

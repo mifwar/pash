@@ -1,0 +1,21 @@
+Package {
+    name: "pash"
+    version: "0.3.0"
+    entry: "pash.main"
+    src: "src"
+    ffi: Ffi {
+        symbols: [
+            "pash_tty_enter_raw",
+            "pash_tty_leave_raw",
+            "pash_tty_size",
+            "pash_tty_read_key",
+            "pash_copy_clipboard",
+            "pash_pass_insert",
+            "pash_random_u64",
+        ]
+        common: Link {
+            c_sources: ["src/tty.c"]
+            c_flags: ["-O2"]
+        }
+    }
+}

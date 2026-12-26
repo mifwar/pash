@@ -1,0 +1,112 @@
+namespace pash
+
+pub fn cmp_str_asc(a: str, b: str) -> Ordering {
+    let na = a.len()
+    let nb = b.len()
+    let n = if na < nb { na } else { nb }
+    for i in 0..n {
+        let ba = a.byte(i)
+        let bb = b.byte(i)
+        if ba < bb { return .Less }
+        if ba > bb { return .Greater }
+    }
+    if na < nb { return .Less }
+    if na > nb { return .Greater }
+    .Equal
+}
+
+priv fn walk_store(
+    dir: str,
+    depth: u64,
+    parent: str,
+    mut entries: Vec<Entry>,
+) -> u64 needs { std.sys.Fs } {
+    let items = std.sys.Fs.list(dir) catch {
+        std.sys.IoError { .. } => { return 0 }
+    }
+
+    let subdirs: Vec<str> = []
+    let gpg_files: Vec<str> = []
+    for i in 0..items.len() {
+        let .Some(it) = items.get_view(i) else { continue }
+        match it.kind {
+            .Dir => {
+                if !it.name.starts_with(".") {
+                    subdirs.push(it.name.clone())
+                }
+            }
+            .File => {
+                if it.name.ends_with(".gpg") {
+                    gpg_files.push(it.name.clone())
+                }
+            }
+            _ => ()
+        }
+    }
+
+    subdirs.sort_by(cmp_str_asc)
+    gpg_files.sort_by(cmp_str_asc)
+
+    let child_count: u64 = 0
+    for i in 0..subdirs.len() {
+        let .Some(sub) = subdirs.get_view(i) else { continue }
+        let sub_abs = "$dir/$sub"
+        let sub_rel: str = if parent.is_empty() { "$sub" } else { "$parent/$sub" }
+        entries.push(Entry {
+            path: sub_rel.clone(),
+            name: sub.to_owned(),
+            parent: parent.clone(),
+            depth: depth,
+            kind: .Group,
+            abs_path: sub_abs.clone(),
+        })
+        if walk_store(sub_abs, depth + 1, sub_rel, mut entries) > 0 {
+            child_count += 1
+        } else {
+            let _ = try entries.pop()
+        }
+    }
+
+    for i in 0..gpg_files.len() {
+        let .Some(file) = gpg_files.get_view(i) else { continue }
+        let stem_len = file.len() - 4
+        let stem: str = "${file[0..stem_len]}"
+        let entry_path: str = if parent.is_empty() { "$stem" } else { "$parent/$stem" }
+        entries.push(Entry {
+            path: move entry_path,
+            name: move stem,
+            parent: parent.clone(),
+            depth: depth,
+            kind: .Entry,
+            abs_path: "$dir/$file",
+        })
+        child_count += 1
+    }
+
+    child_count
+}
+
+pub fn load_store(root: str) -> Vec<Entry> needs { std.sys.Fs } {
+    let entries: Vec<Entry> = []
+    if !(std.sys.Fs.exists(root) ?? false) { return entries }
+    let _ = walk_store(root, 0, "", mut entries)
+    entries
+}
+
+test "load_store walks MemFs and prunes empty dirs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/store/cloud/aws")?
+        std.sys.Fs.make_dir_all("/store/empty/nested")?
+        std.sys.Fs.make_dir_all("/store/.git")?
+        std.sys.write_text("/store/cloud/aws/prod.gpg", "enc")?
+        std.sys.write_text("/store/top.gpg", "enc")?
+        std.sys.write_text("/store/.git/config.gpg", "ignored")?
+
+        let entries = load_store("/store")
+        assert entries.len() == 4
+        assert entries[0].path == "cloud" && entries[0].kind == .Group
+        assert entries[1].path == "cloud/aws" && entries[1].kind == .Group
+        assert entries[2].path == "cloud/aws/prod" && entries[2].kind == .Entry
+        assert entries[3].path == "top" && entries[3].kind == .Entry
+    }
+}
