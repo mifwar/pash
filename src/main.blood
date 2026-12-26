@@ -94,6 +94,25 @@ priv fn handle_insert_key(
     }
 }
 
+priv fn format_store_label(root: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if !home.is_empty() && root.starts_with(home) {
+            let rest: str = "${root[home.len()..root.len()]}"
+            return "~$rest"
+        }
+    }
+    root.clone()
+}
+
+priv fn move_selection(mut state: AppState, target: i64, list_rows: u64, total: u64) {
+    let prev = state.selected
+    select_clamped(mut state, target, list_rows, total)
+    if state.selected != prev {
+        state.revealed_path = ""
+        state.revealed_body = ""
+    }
+}
+
 priv fn run_tui(store_root: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, Tty } fails { std.sys.IoError } {
     let entries = load_store(store_root)
     if Tty.enter_raw() != 0 {
@@ -107,6 +126,7 @@ priv fn run_tui(store_root: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l")?
 
     let state = initial_app_state()
+    state.store_label = format_store_label(store_root)
     let running = true
     while running {
         let rows_i: i32 = 24
@@ -114,7 +134,7 @@ priv fn run_tui(store_root: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
         Tty.size(mut rows_i, mut cols_i)
         let rows = if rows_i > 0 { rows_i.to_u64() } else { 24 }
         let cols = if cols_i > 0 { cols_i.to_u64() } else { 80 }
-        let list_rows = if rows > 4 { rows - 4 } else { 1 }
+        let list_rows = if rows > 3 { rows - 3 } else { 1 }
 
         let frame = render_frame(state, entries.view_of(), rows, cols)
         std.sys.Stdio.write_out(frame)?
@@ -182,6 +202,7 @@ priv fn run_tui(store_root: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
 
         // Normal mode
         state.toast = ""
+        state.toast_error = false
         if key == 'q' {
             running = false
         } else if key == '?' {
@@ -203,22 +224,22 @@ priv fn run_tui(store_root: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
                 state.revealed_body = ""
             } else if !state.filter_query.is_empty() {
                 state.filter_query = ""
-                select_clamped(mut state, 0, list_rows, entries.len())
+                move_selection(mut state, 0, list_rows, entries.len())
             }
         } else if key == 'j' || key == 1002 {
-            select_clamped(mut state, state.selected.to_i64() + 1, list_rows, total)
+            move_selection(mut state, state.selected.to_i64() + 1, list_rows, total)
         } else if key == 'k' || key == 1001 {
-            select_clamped(mut state, state.selected.to_i64() - 1, list_rows, total)
+            move_selection(mut state, state.selected.to_i64() - 1, list_rows, total)
         } else if key == 4 {
             let half = if list_rows > 2 { (list_rows / 2).to_i64() } else { 1 }
-            select_clamped(mut state, state.selected.to_i64() + half, list_rows, total)
+            move_selection(mut state, state.selected.to_i64() + half, list_rows, total)
         } else if key == 21 {
             let half = if list_rows > 2 { (list_rows / 2).to_i64() } else { 1 }
-            select_clamped(mut state, state.selected.to_i64() - half, list_rows, total)
+            move_selection(mut state, state.selected.to_i64() - half, list_rows, total)
         } else if key == 'g' {
-            select_clamped(mut state, 0, list_rows, total)
+            move_selection(mut state, 0, list_rows, total)
         } else if key == 'G' {
-            select_clamped(mut state, total.to_i64() - 1, list_rows, total)
+            move_selection(mut state, total.to_i64() - 1, list_rows, total)
         } else if key == 'R' {
             entries = load_store(store_root)
             select_clamped(mut state, 0, list_rows, entries.len())

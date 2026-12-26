@@ -101,6 +101,7 @@ pub struct VisibleRow {
 }
 
 pub struct AppState {
+    pub store_label: str
     pub mode: ViewMode
     pub selected: u64
     pub scroll: u64
@@ -110,5 +111,6 @@ pub struct AppState {
     pub revealed_path: str
     pub revealed_body: str
     pub toast: str
+    pub toast_error: bool
     pub insert: InsertState
 }
