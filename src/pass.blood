@@ -1,0 +1,272 @@
+namespace pash
+
+pub fn default_password_rules() -> PasswordRules {
+    PasswordRules {
+        length: 25,
+        uppercase: true,
+        lowercase: true,
+        numbers: true,
+        symbols: true,
+        exclude_ambiguous: false,
+        exclude_shell_unsafe: false,
+        exclude_chars: "",
+    }
+}
+
+pub fn adjust_password_length(mut rules: PasswordRules, delta: i64) {
+    let next = rules.length.to_i64() + delta
+    if next < 8 {
+        rules.length = 8
+    } else if next > 128 {
+        rules.length = 128
+    } else {
+        rules.length = next.to_u64()
+    }
+}
+
+priv fn count_charsets(r: PasswordRules) -> u64 {
+    let c: u64 = 0
+    if r.uppercase { c += 1 }
+    if r.lowercase { c += 1 }
+    if r.numbers { c += 1 }
+    if r.symbols { c += 1 }
+    c
+}
+
+pub fn toggle_password_rule(mut rules: PasswordRules, idx: u64) {
+    if idx == 1 {
+        if rules.uppercase && count_charsets(rules) <= 1 { return }
+        rules.uppercase = !rules.uppercase
+    } else if idx == 2 {
+        if rules.lowercase && count_charsets(rules) <= 1 { return }
+        rules.lowercase = !rules.lowercase
+    } else if idx == 3 {
+        if rules.numbers && count_charsets(rules) <= 1 { return }
+        rules.numbers = !rules.numbers
+    } else if idx == 4 {
+        if rules.symbols && count_charsets(rules) <= 1 { return }
+        rules.symbols = !rules.symbols
+    } else if idx == 5 {
+        rules.exclude_ambiguous = !rules.exclude_ambiguous
+    } else if idx == 6 {
+        rules.exclude_shell_unsafe = !rules.exclude_shell_unsafe
+    }
+}
+
+priv fn byte_in_str(b: u8, s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) == b { return true }
+    }
+    false
+}
+
+priv fn filter_charset(raw: str, rules: PasswordRules) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        if rules.exclude_ambiguous && byte_in_str(b, "0O1lI") { continue }
+        if rules.exclude_shell_unsafe && byte_in_str(b, "$$&*(){}[]|;<>?") { continue }
+        if !rules.exclude_chars.is_empty() && byte_in_str(b, rules.exclude_chars) { continue }
+        out.push(b)
+    }
+    out
+}
+
+pub fn generate_password(rules: PasswordRules) -> str needs { Tty } {
+    let sets: Vec<Vec<u8>> = []
+    if rules.uppercase {
+        let s = filter_charset("ABCDEFGHIJKLMNOPQRSTUVWXYZ", rules)
+        if s.len() > 0 { sets.push(move s) }
+    }
+    if rules.lowercase {
+        let s = filter_charset("abcdefghijklmnopqrstuvwxyz", rules)
+        if s.len() > 0 { sets.push(move s) }
+    }
+    if rules.numbers {
+        let s = filter_charset("0123456789", rules)
+        if s.len() > 0 { sets.push(move s) }
+    }
+    if rules.symbols {
+        let s = filter_charset("!@#$$%^&*()-_=+[]{}|;:,.<>?", rules)
+        if s.len() > 0 { sets.push(move s) }
+    }
+    if sets.len() == 0 { return "" }
+
+    let pool: Vec<u8> = []
+    for si in 0..sets.len() {
+        let .Some(s) = sets.get_view(si) else { continue }
+        for j in 0..s.len() { pool.push(s[j]) }
+    }
+
+    let target = if rules.length < 8 { 8 } else if rules.length > 128 { 128 } else { rules.length }
+    let chars: Vec<u8> = []
+    for si in 0..sets.len() {
+        let .Some(s) = sets.get_view(si) else { continue }
+        let pick = Tty.random_u64() % s.len()
+        chars.push(s[pick])
+    }
+    while chars.len() < target {
+        let pick = Tty.random_u64() % pool.len()
+        chars.push(pool[pick])
+    }
+
+    // Fisher-Yates shuffle
+    let n = chars.len()
+    if n > 1 {
+        let i = n - 1
+        while i > 0 {
+            let j = Tty.random_u64() % (i + 1)
+            let tmp = chars[i]
+            chars[i] = chars[j]
+            chars[j] = tmp
+            i -= 1
+        }
+    }
+    std.text.from_utf8(chars) ?? ""
+}
+
+priv fn password_line_index(lines: [str], mut fm: Vec<FrontmatterItem>) -> u64 {
+    let idx: u64 = 0
+    while idx < lines.len() {
+        let line = lines[idx]
+        if !line.starts_with("#") { break }
+        let rest_raw: str = "${line[1..line.len()]}"
+        let rest = rest_raw.trim()
+        let colon = rest.find(":") catch {
+            NotFound { .. } => { break }
+        }
+        let k_raw: str = "${rest[0..colon]}"
+        let v_raw: str = "${rest[colon + 1..rest.len()]}"
+        fm.push(FrontmatterItem { key: k_raw.trim(), val: v_raw.trim() })
+        idx += 1
+    }
+    while idx < lines.len() {
+        if !lines[idx].trim().is_empty() { break }
+        idx += 1
+    }
+    idx
+}
+
+pub fn parse_entry(plaintext: str) -> ParsedEntry {
+    let lines = plaintext.lines()
+    let fm: Vec<FrontmatterItem> = []
+    let idx = password_line_index(lines.view_of(), mut fm)
+    let pw = if idx < lines.len() { lines.get_cloned(idx) ?? "" } else { "" }
+    ParsedEntry { frontmatter: move fm, password: move pw, body: plaintext.clone() }
+}
+
+pub fn set_password(plaintext: str, new_pw: str) -> str {
+    let lines = plaintext.lines()
+    let fm: Vec<FrontmatterItem> = []
+    let idx = password_line_index(lines.view_of(), mut fm)
+    let out: Vec<str> = []
+    if idx >= lines.len() {
+        for i in 0..lines.len() {
+            let .Some(l) = lines.get_cloned(i) else { continue }
+            out.push(move l)
+        }
+        out.push(new_pw.clone())
+    } else {
+        for i in 0..lines.len() {
+            if i == idx {
+                out.push(new_pw.clone())
+            } else {
+                let .Some(l) = lines.get_cloned(i) else { continue }
+                out.push(move l)
+            }
+        }
+    }
+    let joined = std.text.join(out, "\n")
+    if plaintext.ends_with("\n") { "$joined\n" } else { joined }
+}
+
+pub fn pass_bin() -> str needs { std.sys.Env } {
+    std.sys.Env.var("PASH_PASS") ?? "pass"
+}
+
+pub fn pass_show(entry_path: str) -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let cmd = std.sys.command(pass_bin())
+    cmd.args.push("show")
+    cmd.args.push(entry_path.clone())
+    try {
+        let out = std.sys.Process.run(cmd)?
+        .Some(out.stdout)
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.sys.Nonzero { .. } => .None
+    }
+}
+
+pub fn pass_insert(entry_path: str, body: str) -> bool needs { std.sys.Env, Tty } {
+    let bin = pass_bin()
+    let bytes = std.bytes.of_str(body)
+    provide { std.mem.Arena } {
+        let cbin = std.ffi.CStr.from_str(bin) catch { std.Malformed { .. } => { return false } }
+        let cpath = std.ffi.CStr.from_str(entry_path) catch { std.Malformed { .. } => { return false } }
+        Tty.pass_insert(cbin, cpath, bytes.view_of(), bytes.len().to_i32()) == 0
+    }
+}
+
+priv fn resolve_passc() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("PASH_PASSC") is .Some(p) {
+        if !p.is_empty() { return .Some(p) }
+    }
+    let w = std.sys.command("which")
+    w.args.push("passc")
+    try {
+        let out = std.sys.Process.run(w)?
+        let found = out.stdout.trim()
+        if found.is_empty() { .None } else { .Some(found) }
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.sys.Nonzero { .. } => .None
+    }
+}
+
+/// Transient-copy password: uses $PASH_PASSC or `passc` if available, else `pass -c`.
+pub fn transient_copy(entry_path: str) -> str needs { std.sys.Env, std.sys.Process } {
+    if resolve_passc() is .Some(passc) {
+        let cmd = std.sys.command(passc)
+        cmd.args.push(entry_path.clone())
+        let ok = try {
+            let _ = std.sys.Process.run(cmd)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+            std.sys.Nonzero { .. } => false
+        }
+        return if ok { "copied $entry_path (transient)" } else { "failed: passc $entry_path" }
+    }
+
+    let cmd = std.sys.command(pass_bin())
+    cmd.args.push("-c")
+    cmd.args.push(entry_path.clone())
+    let ok = try {
+        let _ = std.sys.Process.run(cmd)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+        std.sys.Nonzero { .. } => false
+    }
+    if ok { "copied $entry_path (pass -c)" } else { "failed: pass -c $entry_path" }
+}
+
+test "parse_entry and set_password preserve frontmatter" {
+    let p = parse_entry("# Login: me\n# URL: x.com\n\nhunter2\nextra")
+    assert p.frontmatter.len() == 2
+    assert p.frontmatter[0].key == "Login" && p.frontmatter[0].val == "me"
+    assert p.password == "hunter2"
+
+    assert set_password("# Login: me\n\nold\nextra\n", "new") == "# Login: me\n\nnew\nextra\n"
+    assert set_password("old", "new") == "new"
+    assert set_password("# Login: me", "new") == "# Login: me\nnew"
+}
+
+test "toggle_password_rule keeps at least one charset active" {
+    let r = default_password_rules()
+    toggle_password_rule(mut r, 1)
+    toggle_password_rule(mut r, 2)
+    toggle_password_rule(mut r, 3)
+    toggle_password_rule(mut r, 4) // must refuse to disable last charset
+    assert r.symbols
+}

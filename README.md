@@ -22,16 +22,15 @@ curl -fsSL https://raw.githubusercontent.com/mifwar/pash/main/install.sh | sh
 
 ### Build from source
 
-Requires Node.js >= 24 and a C/LLVM linker (`clang`, preinstalled via Xcode CLT on macOS) at build time. Compiles to a standalone native executable with [`tui`](https://tui-sdk.dev) + [`scriptc`](https://scriptc.dev) and installs to `~/.local/bin/pash`:
+Requires [Blood](https://blood-lang.org) (`v0.0.23+`) and a C compiler (`clang` via Xcode CLT on macOS). Compiles to a ~600 KB standalone native executable and installs to `~/.local/bin/pash`:
 
 ```sh
 git clone https://github.com/mifwar/pash.git
 cd pash
-npm ci
-npm run install:bin
+blood build --release -o "$HOME/.local/bin/pash"
 ```
 
-To build locally without installing, run `npm run build` (outputs `dist/pash`).
+To build locally without installing, run `blood build --release -o dist/pash`.
 
 ## Usage
 
@@ -75,9 +74,10 @@ safe default; `p` is the explicit "show me" gate.
 ## Development
 
 ```sh
-npm run demo   # fixture store, fake pass/passc
-npm run dev    # your real store
-npm test
+blood check
+blood test
+blood build --release -o dist/pash
+PASH_PASS=./testdata/scripts/fake-pass.sh PASH_PASSC=./testdata/scripts/fake-passc.sh ./dist/pash --store ./testdata/store
 ```
 
 ## Configuration

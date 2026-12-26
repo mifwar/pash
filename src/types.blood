@@ -1,0 +1,114 @@
+namespace pash
+
+extern service Tty {
+    fn enter_raw() -> i32 = "pash_tty_enter_raw"
+    fn leave_raw() = "pash_tty_leave_raw"
+    fn size(mut out_rows: i32, mut out_cols: i32) = "pash_tty_size"
+    fn read_key() -> i32 = "pash_tty_read_key"
+    fn copy_clipboard(@ptr data: [u8], len: i32) -> i32 = "pash_copy_clipboard"
+    fn pass_insert(pass_bin: std.ffi.CStr, entry_path: std.ffi.CStr, @ptr body: [u8], body_len: i32) -> i32 = "pash_pass_insert"
+    fn random_u64() -> u64 = "pash_random_u64"
+}
+
+@derive(std.Eq, Copy)
+pub enum EntryKind {
+    Group
+    Entry
+}
+
+pub struct Entry {
+    pub path: str
+    pub name: str
+    pub parent: str
+    pub depth: u64
+    pub kind: EntryKind
+    pub abs_path: str
+}
+
+@derive(std.Eq, Copy)
+pub struct MatchRange {
+    pub start: u64
+    pub end: u64
+}
+
+pub struct ScoredMatch {
+    pub score: i64
+    pub ranges: Vec<MatchRange>
+}
+
+pub struct SearchRow {
+    pub entry_idx: u64
+    pub score: i64
+    pub ranges: Vec<MatchRange>
+}
+
+pub struct FrontmatterItem {
+    pub key: str
+    pub val: str
+}
+
+pub struct ParsedEntry {
+    pub frontmatter: Vec<FrontmatterItem>
+    pub password: str
+    pub body: str
+}
+
+@derive(std.Eq, Copy)
+pub enum ViewMode {
+    Normal
+    Filter
+    Help
+    Insert
+    Edit
+}
+
+@derive(std.Eq, Copy)
+pub enum InsertStep {
+    Path
+    Method
+}
+
+@derive(std.Eq, Copy)
+pub enum InsertMethod {
+    Generate
+    Manual
+}
+
+pub struct PasswordRules {
+    pub length: u64
+    pub uppercase: bool
+    pub lowercase: bool
+    pub numbers: bool
+    pub symbols: bool
+    pub exclude_ambiguous: bool
+    pub exclude_shell_unsafe: bool
+    pub exclude_chars: str
+}
+
+pub struct InsertState {
+    pub step: InsertStep
+    pub path: str
+    pub method: InsertMethod
+    pub rule_index: u64
+    pub rules: PasswordRules
+    pub manual_password: str
+    pub show_manual: bool
+}
+
+pub struct VisibleRow {
+    pub entry_idx: u64
+    pub matches: Vec<MatchRange>
+}
+
+pub struct AppState {
+    pub mode: ViewMode
+    pub selected: u64
+    pub scroll: u64
+    pub filter_query: str
+    pub draft: str
+    pub collapsed: Set<str>
+    pub revealed_path: str
+    pub revealed_body: str
+    pub toast: str
+    pub insert: InsertState
+}
