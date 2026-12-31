@@ -1,0 +1,197 @@
+/* Catppuccin Mocha, as in src/theme.blood. Latte in light mode. */
+:root {
+  color-scheme: dark light;
+  --bg: #1e1e2e;
+  --surface: #313244;
+  --line: #45475a;
+  --text: #cdd6f4;
+  --muted: #a6adc8;
+  --accent: #b4befe;
+  --on-accent: #11111b;
+  --match: #89b4fa;
+  --used: #a6e3a1;
+  --error: #f38ba8;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  caret-color: var(--accent);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #eff1f5;
+    --surface: #dce0e8;
+    --line: #bcc0cc;
+    --text: #4c4f69;
+    --muted: #5c5f77;
+    --accent: #4c5fd5;
+    --on-accent: #ffffff;
+    --match: #1e66f5;
+    --used: #2b7a1b;
+    --error: #d20f39;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg));
+}
+body {
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  height: 420px;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+}
+header {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+}
+.name {
+  color: var(--accent);
+  font-weight: 700;
+}
+/* Wraps instead of cutting off: the end of a hostname is the part that matters. */
+#site {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+input {
+  display: block;
+  width: calc(100% - 28px);
+  flex: none;
+  height: 36px;
+  margin: 0 14px 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  transition: border-color 0.15s;
+}
+input::placeholder {
+  color: var(--muted);
+}
+:is(input, button, #list):focus-visible {
+  outline: 2px solid transparent;
+}
+:is(input, button):focus-visible {
+  border-color: var(--accent);
+}
+#list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.row:hover {
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+}
+.row[aria-selected="true"] {
+  background: var(--surface);
+}
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.leaf {
+  color: var(--text);
+}
+mark {
+  background: none;
+  color: var(--match);
+  font-weight: 700;
+}
+.used {
+  color: var(--used);
+  white-space: nowrap;
+}
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.2s var(--ease),
+    visibility 0.2s;
+}
+.collapse.open {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  /* Visible at once, or the button inside can't take focus. */
+  transition: grid-template-rows 0.2s var(--ease);
+}
+.collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.ask {
+  padding: 12px 14px 4px;
+  border-top: 1px solid var(--line);
+}
+.ask p {
+  margin: 0 0 10px;
+  overflow-wrap: anywhere;
+}
+button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.15s var(--ease);
+}
+button:hover {
+  background: var(--surface);
+}
+button:active {
+  transform: scale(0.97);
+}
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.primary:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--text));
+}
+.primary:focus-visible {
+  border-color: var(--text);
+}
+footer {
+  min-height: 36px;
+  padding: 8px 14px;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+footer.error {
+  color: var(--error);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

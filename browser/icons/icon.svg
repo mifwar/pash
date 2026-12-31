@@ -1,0 +1,6 @@
+<!-- Same mark as pash-android's launcher icon: a shell prompt with a key for a cursor. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="64" height="64" rx="14" fill="#1B1F2A"/>
+  <path d="M9 18 23 30 9 42" stroke="#7AE2B4" stroke-width="7"/>
+  <path d="M27 42a7 7 0 1 0 14 0a7 7 0 1 0-14 0M41 42H56M49 42v6M56 42v8" stroke="#F5C451" stroke-width="5"/>
+</svg>
