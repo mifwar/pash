@@ -104,7 +104,7 @@ It does not fill login forms inside iframes or shadow DOM. Copy the password for
 ```sh
 blood check
 blood test
-node --test browser/
+node --test browser/search.test.js
 python3 browser/test_host.py
 blood build --release -o dist/pash
 PASH_PASS=./testdata/scripts/fake-pass.sh PASH_PASSC=./testdata/scripts/fake-passc.sh ./dist/pash --store ./testdata/store
