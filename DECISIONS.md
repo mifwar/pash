@@ -3,6 +3,26 @@
 Deviations from `pash.md` spec, with reasoning. The spec is the source of
 truth — anything here is a deliberate trim or change for v0.1.
 
+## Browser extension
+
+- **Own popup, not Browserpass.** Same store, look and search as the TUI.
+- **Passwords skip the clipboard and the popup.** The worker gets the login and password
+  from `pash-host` and hands them to the page. Other fields, such as OTP seeds, stay in the host.
+- **The page is checked from inside.** The fill code compares origin and page load
+  before writing. Pinning `documentIds` was not enough: Ardia 0.2.53 injected into the
+  page that had replaced the pinned one.
+- **Copy asks for Touch ID or the Mac password.** gpg-agent can stay unlocked for days, and
+  a copied password isn't tied to a site. It guards the browser route only: `pass` in a
+  terminal still needs just gpg-agent.
+- **Copy doesn't use `passc`.** `passc` takes the first line, which is wrong for entries
+  that start with `# Login:`. The helper copies it itself, marked concealed as well as
+  transient, and for this Mac only. `tc` sets just the transient mark.
+- **Site memory instead of domain names.** Entries need no renaming. The first use on an
+  origin asks, later ones don't. Cancel has focus there, and `y` fills.
+- **An entry with a URL fills only on that site.** The host compares before it answers, so
+  the password never reaches the browser. Subdomains count as the same site, because login
+  pages often live on one.
+
 ## UI rework
 
 - **Tree shows names, not paths.** The indentation already carries the

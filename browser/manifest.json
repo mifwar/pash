@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "pash",
+  "version": "0.1.0",
+  "description": "Fill logins from your pass store.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr61aNy/X9GsVeM1wQ8TqoWaE9Ofbj2OdQtG97D1EmYz2+75gpkhycVmGSYqNPQlMwFh1s9QurTbJaZ0ejnsdNC0OmgLhrhCLhI9FiMkgHrJniEP5jwbLRSlEsAveGkkm1mUNHqWjkN359iC65347VCe/WnYsbFRwhHPDRN3/EXQq6E00ZjupHgNfC/aPt/YxHFiuSPt9fIjL1vrDKQ/hwYbnvWw7zj0x9RjCLzD9/avY+C8CFHSFLwddmU3qy+/CJfHQSO1lOIyrFBo4WgUxVM2dxxhjCM1G+/S6upl86Tu5mnyq8drdQHveY4+j4bevpz+TMwozd7Llr77jA7LUgQIDAQAB",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "nativeMessaging", "scripting", "storage"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "pash" },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Shift+L", "mac": "MacCtrl+Shift+L" }
+    }
+  }
+}
