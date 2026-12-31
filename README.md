@@ -71,11 +71,41 @@ The metadata-only default means you can browse, disambiguate, and
 copy without ever exposing a secret to your terminal. `Enter` is the
 safe default; `p` is the explicit "show me" gate.
 
+## Browser extension
+
+`browser/` is a small extension for Ardia, Chrome and other Chromium browsers. It
+searches the same store and fills the login and password into the page, without the
+clipboard. It needs `pass`, a graphical pinentry (`pinentry-mac`) and Python 3.
+
+1. Register the helper: `./browser/pash-host install`. That is for Ardia on macOS. For
+   another browser, add its `NativeMessagingHosts` folder, for example
+   `~/Library/Application Support/Google/Chrome/NativeMessagingHosts`.
+2. On the browser's extensions page, turn on developer mode, choose **Load unpacked** and
+   pick the `browser` folder.
+
+Both point at this checkout, so keep it in place, and run step 1 again if you move it.
+Each browser profile loads it separately, and needs its own reload after a change.
+
+`Ctrl+Shift+L` opens it. Type to search, `Enter` to fill, `Esc` for `j`/`k`. It never
+submits the form. The browser stores which entry names you used on which site, never
+logins or passwords.
+
+- **Sites:** an entry with a URL (`# URL:`, `url:` or a bare link) only fills on that site
+  and its subdomains. The first time you use an entry on a site it asks, and `y` fills. On
+  unencrypted `http` pages it always asks.
+- **Copy:** `Cmd+Enter` copies the password instead (macOS), after Touch ID or your Mac
+  password, and clears it after 15 seconds. Clipboard histories are told to skip it, and it
+  stays off Universal Clipboard.
+
+It does not fill login forms inside iframes or shadow DOM. Copy the password for those.
+
 ## Development
 
 ```sh
 blood check
 blood test
+node --test browser/
+python3 browser/test_host.py
 blood build --release -o dist/pash
 PASH_PASS=./testdata/scripts/fake-pass.sh PASH_PASSC=./testdata/scripts/fake-passc.sh ./dist/pash --store ./testdata/store
 ```
